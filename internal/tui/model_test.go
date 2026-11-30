@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"internetradio/internal/config"
+	"internetradio/internal/discovery"
 	"internetradio/internal/player"
 	"internetradio/internal/stream"
 )
@@ -123,17 +125,19 @@ func TestModelFavoritesAddDeleteAndTrackTitle(t *testing.T) {
 		t.Fatalf("expected 2 stations after clearing fav filter, got %d", len(m.filtered))
 	}
 
-	// Try deleting built-in station (should be blocked)
-	m = sendRunes(m, "d")
-	if len(m.stations) != 2 || !strings.Contains(m.notice, "Only user-added") {
-		t.Fatalf("expected built-in station delete protection, notice=%q", m.notice)
+	// Delete user-added station (with cursor on second station)
+	m = sendRunes(m, "jd")
+	if len(m.stations) != 1 || m.stations[0].Name != "Heart 80s" {
+		t.Fatalf("expected user-added station to be deleted, remaining=%+v", m.stations)
 	}
 
-	// Move to user-added station and delete it
-	m = sendRunes(m, "jd")
-	if len(m.stations) != 1 {
-		t.Fatalf("expected user-added station to be deleted, remaining=%d", len(m.stations))
+	// Also allow deleting a station without UserAdded=true (e.g. manually added in config.json)
+	m = sendRunes(m, "d")
+	if len(m.stations) != 0 {
+		t.Fatalf("expected remaining station to be deleted, remaining=%d", len(m.stations))
 	}
+
+	// Re-add via 'a' modal
 
 	// Add a new station via 'a' modal
 	m = sendRunes(m, "aMy Station")
@@ -143,19 +147,88 @@ func TestModelFavoritesAddDeleteAndTrackTitle(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 
-	if len(m.stations) != 2 || m.stations[1].Name != "My Station" || !m.stations[1].UserAdded {
+	if len(m.stations) != 1 || m.stations[0].Name != "My Station" || !m.stations[0].UserAdded {
 		t.Fatalf("expected My Station added, got %+v", m.stations)
 	}
 
 	// TrackTitle renders in Now Playing view
 	updated, _ = m.Update(playerStatusMsg(player.Status{
 		State:      player.StatePlaying,
-		Station:    m.stations[1],
+		Station:    m.stations[0],
 		TrackTitle: "Arijit Singh - Tum Hi Ho",
 		Volume:     80,
 	}))
 	m = updated.(Model)
 	if !strings.Contains(m.View(), "Track: Arijit Singh - Tum Hi Ho") {
 		t.Fatalf("expected TrackTitle in View(), got:\n%s", m.View())
+	}
+}
+
+type mockDiscoverer struct {
+	results []discovery.SearchResult
+	err     error
+}
+
+func (d mockDiscoverer) Search(_ context.Context, _ string, _ int) ([]discovery.SearchResult, error) {
+	return d.results, d.err
+}
+
+func TestModelDiscoverAndImportStation(t *testing.T) {
+	fp := newFakePlayer()
+	var savedCount int
+	m := NewModel(fp, config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Existing", URL: "https://example.com/1"},
+		},
+	}, func(cfg config.Config) error {
+		savedCount++
+		return nil
+	})
+	m.SetDiscoverer(mockDiscoverer{
+		results: []discovery.SearchResult{
+			{
+				Name:    "Radio Mirchi",
+				URL:     "https://example.com/mirchi.mp3",
+				Country: "India",
+				Tags:    "bollywood",
+				Codec:   "MP3",
+				Bitrate: 128,
+			},
+		},
+	})
+
+	// Press 'r' to open discover modal
+	m = sendRunes(m, "r")
+	if m.mode != modeDiscover {
+		t.Fatalf("expected modeDiscover, got %v", m.mode)
+	}
+
+	m = sendRunes(m, "mirchi")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected async search command")
+	}
+
+	msg := cmd()
+	updated, _ = m.Update(msg)
+	m = updated.(Model)
+	if len(m.discoverResults) != 1 {
+		t.Fatalf("expected 1 discovery result, got %d", len(m.discoverResults))
+	}
+
+	// Press Enter to import selected discovery result
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeBrowse {
+		t.Fatalf("expected modeBrowse after import, got %v", m.mode)
+	}
+	if len(m.stations) != 2 || m.stations[1].Name != "Radio Mirchi" || !m.stations[1].UserAdded {
+		t.Fatalf("expected Radio Mirchi imported, got %+v", m.stations)
+	}
+	if savedCount == 0 {
+		t.Fatal("expected config to be persisted on import")
 	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"internetradio/internal/config"
+	"internetradio/internal/discovery"
 	"internetradio/internal/player"
 	"internetradio/internal/stream"
 )
@@ -23,7 +25,13 @@ const (
 	modeBrowse uiMode = iota
 	modeSearch
 	modeAddStation
+	modeDiscover
 )
+
+// Discoverer searches an external station directory.
+type Discoverer interface {
+	Search(ctx context.Context, query string, limit int) ([]discovery.SearchResult, error)
+}
 
 // PlayerController defines the playback operations required by the TUI.
 type PlayerController interface {
@@ -39,6 +47,10 @@ type PlayerController interface {
 
 type playerStatusMsg player.Status
 type tickMsg time.Time
+type discoverResultsMsg struct {
+	results []discovery.SearchResult
+	err     error
+}
 
 // Model is the Bubble Tea model for IndianRadioGo.
 type Model struct {
@@ -59,6 +71,15 @@ type Model struct {
 	addURL    textinput.Model
 	addFocus  int
 	addErr    string
+
+	discoverer         Discoverer
+	discoverInput      textinput.Model
+	discoverResults    []discovery.SearchResult
+	discoverCursor     int
+	discoverLoading    bool
+	discoverErr        string
+	discoverFocusInput bool
+
 	notice    string
 	showHelp  bool
 	help      help.Model
@@ -84,6 +105,10 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 	urlInput.Placeholder = "https://stream.example.com/radio.mp3"
 	urlInput.CharLimit = 256
 
+	discInput := textinput.New()
+	discInput.Placeholder = "name, country:India, tag:jazz, lang:hindi"
+	discInput.CharLimit = 64
+
 	h := help.New()
 	h.ShowAll = true
 
@@ -99,6 +124,8 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 		search:        ti,
 		addName:       nameInput,
 		addURL:        urlInput,
+		discoverer:    discovery.NewClient(),
+		discoverInput: discInput,
 		help:          h,
 		keys:          defaultKeyMap(),
 		styles:        defaultStyles(),
@@ -109,6 +136,11 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 	m.applyFilter()
 	m.selectStationByURL(cfg.LastPlayedURL)
 	return m
+}
+
+// SetDiscoverer overrides the Radio Browser discovery client (useful for tests).
+func (m *Model) SetDiscoverer(d Discoverer) {
+	m.discoverer = d
 }
 
 // Init starts listening for player status events and the UI timer tick.
@@ -139,12 +171,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tickCmd()
 
+	case discoverResultsMsg:
+		m.discoverLoading = false
+		if msg.err != nil {
+			m.discoverErr = msg.err.Error()
+			m.discoverResults = nil
+			return m, nil
+		}
+		m.discoverErr = ""
+		m.discoverResults = msg.results
+		m.discoverCursor = 0
+		if len(m.discoverResults) > 0 {
+			m.discoverFocusInput = false
+			m.discoverInput.Blur()
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		switch m.mode {
 		case modeSearch:
 			return m.updateSearch(msg)
 		case modeAddStation:
 			return m.updateAddStation(msg)
+		case modeDiscover:
+			return m.updateDiscover(msg)
 		default:
 			return m.updateNormal(msg)
 		}
@@ -279,6 +329,16 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.deleteSelectedStation()
 		return m, nil
 
+	case key.Matches(msg, m.keys.Discover):
+		m.mode = modeDiscover
+		m.discoverInput.SetValue("")
+		m.discoverResults = nil
+		m.discoverCursor = 0
+		m.discoverLoading = false
+		m.discoverErr = ""
+		m.discoverFocusInput = true
+		return m, m.discoverInput.Focus()
+
 	case key.Matches(msg, m.keys.Favorite):
 		m.toggleSelectedFavorite()
 		return m, nil
@@ -366,10 +426,6 @@ func (m *Model) deleteSelectedStation() {
 	}
 	idx := m.filtered[m.cursor]
 	target := m.stations[idx]
-	if !target.UserAdded {
-		m.notice = "Only user-added stations can be deleted."
-		return
-	}
 
 	if m.status.Station.URL == target.URL && m.status.State != player.StateIdle {
 		m.player.Stop()
@@ -463,6 +519,9 @@ func (m *Model) visibleRows() int {
 	if m.mode == modeAddStation {
 		reserved += 6
 	}
+	if m.mode == modeDiscover {
+		reserved += 12
+	}
 	rows := m.height - reserved
 	if rows < 4 {
 		return 4
@@ -479,6 +538,114 @@ func (m *Model) ensureCursorVisible() {
 	}
 	if m.offset < 0 {
 		m.offset = 0
+	}
+}
+
+func (m Model) updateDiscover(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyCtrlC:
+		m.player.Close()
+		return m, tea.Quit
+
+	case tea.KeyEsc:
+		m.mode = modeBrowse
+		m.discoverInput.Blur()
+		m.discoverErr = ""
+		m.discoverLoading = false
+		return m, nil
+
+	case tea.KeyTab:
+		if len(m.discoverResults) > 0 {
+			m.discoverFocusInput = !m.discoverFocusInput
+			if m.discoverFocusInput {
+				return m, m.discoverInput.Focus()
+			}
+			m.discoverInput.Blur()
+		}
+		return m, nil
+	}
+
+	if m.discoverFocusInput {
+		if msg.Type == tea.KeyEnter {
+			query := strings.TrimSpace(m.discoverInput.Value())
+			if query == "" {
+				m.discoverErr = "Enter a station name, country:X, tag:X, or lang:X."
+				return m, nil
+			}
+			if m.discoverer == nil {
+				m.discoverErr = "Radio Browser discovery is unavailable."
+				return m, nil
+			}
+			m.discoverLoading = true
+			m.discoverErr = ""
+			m.discoverResults = nil
+			m.discoverCursor = 0
+			return m, runDiscoverCmd(m.discoverer, query)
+		}
+		var cmd tea.Cmd
+		m.discoverInput, cmd = m.discoverInput.Update(msg)
+		return m, cmd
+	}
+
+	switch {
+	case key.Matches(msg, m.keys.Search):
+		m.discoverFocusInput = true
+		return m, m.discoverInput.Focus()
+
+	case key.Matches(msg, m.keys.Up):
+		if len(m.discoverResults) > 0 {
+			m.discoverCursor = (m.discoverCursor - 1 + len(m.discoverResults)) % len(m.discoverResults)
+		}
+		return m, nil
+
+	case key.Matches(msg, m.keys.Down):
+		if len(m.discoverResults) > 0 {
+			m.discoverCursor = (m.discoverCursor + 1) % len(m.discoverResults)
+		}
+		return m, nil
+
+	case key.Matches(msg, m.keys.Play):
+		if m.discoverCursor >= 0 && m.discoverCursor < len(m.discoverResults) {
+			m.importDiscoveredStation(m.discoverResults[m.discoverCursor])
+		}
+		return m, nil
+	}
+
+	return m, nil
+}
+
+func (m *Model) importDiscoveredStation(res discovery.SearchResult) {
+	st := res.ToStation()
+	for _, existing := range m.stations {
+		if existing.URL == st.URL {
+			m.mode = modeBrowse
+			m.discoverInput.Blur()
+			m.favOnly = false
+			m.search.SetValue("")
+			m.applyFilter()
+			m.selectStationByURL(st.URL)
+			m.notice = "Station already exists: " + existing.Name
+			return
+		}
+	}
+
+	m.stations = append(m.stations, st)
+	m.mode = modeBrowse
+	m.discoverInput.Blur()
+	m.favOnly = false
+	m.search.SetValue("")
+	m.applyFilter()
+	m.selectStationByURL(st.URL)
+	m.notice = "Imported station: " + st.Name
+	m.persistConfig()
+}
+
+func runDiscoverCmd(d Discoverer, query string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		results, err := d.Search(ctx, query, 20)
+		return discoverResultsMsg{results: results, err: err}
 	}
 }
 

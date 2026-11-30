@@ -25,12 +25,15 @@ func (m Model) View() string {
 	if m.mode == modeAddStation {
 		b.WriteByte('\n')
 		b.WriteString(m.renderAddStationModal())
+	} else if m.mode == modeDiscover {
+		b.WriteByte('\n')
+		b.WriteString(m.renderDiscoverModal())
 	} else if m.showHelp {
 		b.WriteByte('\n')
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
 	} else {
 		b.WriteByte('\n')
-		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · F favs · a add · d del · / search · ? help · q quit"))
+		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · F favs · a add · d del · r discover · / search · ? help · q quit"))
 	}
 
 	if m.notice != "" {
@@ -189,6 +192,67 @@ func (m Model) renderAddStationModal() string {
 		lines = append(lines, m.styles.errorText.Render(m.addErr))
 	}
 	lines = append(lines, m.styles.mutedText.Render("tab switch field · enter save · esc cancel"))
+	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) renderDiscoverModal() string {
+	lines := []string{
+		m.styles.header.MarginBottom(0).Render("Discover Online Stations (Radio Browser)"),
+		"Query: " + m.discoverInput.View(),
+	}
+
+	switch {
+	case m.discoverLoading:
+		lines = append(lines, m.styles.mutedText.Render("Searching Radio Browser..."))
+	case m.discoverErr != "":
+		lines = append(lines, m.styles.errorText.Render(m.discoverErr))
+	case len(m.discoverResults) > 0:
+		const maxVisible = 6
+		start := 0
+		if m.discoverCursor >= maxVisible {
+			start = m.discoverCursor - maxVisible + 1
+		}
+		end := start + maxVisible
+		if end > len(m.discoverResults) {
+			end = len(m.discoverResults)
+		}
+		for i := start; i < end; i++ {
+			res := m.discoverResults[i]
+			prefix := "  "
+			if i == m.discoverCursor && !m.discoverFocusInput {
+				prefix = "> "
+			}
+			meta := res.Country
+			if res.Codec != "" {
+				if meta != "" {
+					meta += ", "
+				}
+				meta += res.Codec
+				if res.Bitrate > 0 {
+					meta += fmt.Sprintf(" %dkbps", res.Bitrate)
+				}
+			}
+			row := prefix + res.Name
+			if meta != "" {
+				row += " (" + meta + ")"
+			}
+			if i == m.discoverCursor && !m.discoverFocusInput {
+				lines = append(lines, m.styles.selectedRow.Width(m.boxWidth()-4).Render(row))
+			} else {
+				lines = append(lines, m.styles.normalRow.Render(row))
+			}
+		}
+	}
+
+	hint := "enter search · esc cancel"
+	if len(m.discoverResults) > 0 {
+		if m.discoverFocusInput {
+			hint = "enter search · tab browse results · esc cancel"
+		} else {
+			hint = "↑/↓ select · enter import · tab/[/] edit query · esc cancel"
+		}
+	}
+	lines = append(lines, m.styles.mutedText.Render(hint))
 	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
 }
 

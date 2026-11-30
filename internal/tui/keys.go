@@ -16,6 +16,7 @@ type keyMap struct {
 	FavFilter key.Binding
 	Add       key.Binding
 	Delete    key.Binding
+	Discover  key.Binding
 	Search    key.Binding
 	Clear     key.Binding
 	Help      key.Binding
@@ -76,6 +77,10 @@ func defaultKeyMap() keyMap {
 			key.WithKeys("d"),
 			key.WithHelp("d", "delete station"),
 		),
+		Discover: key.NewBinding(
+			key.WithKeys("r"),
+			key.WithHelp("r", "discover online"),
+		),
 		Search: key.NewBinding(
 			key.WithKeys("/"),
 			key.WithHelp("/", "search"),
@@ -103,7 +108,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.Search, k.Clear},
 		{k.Play, k.Stop, k.Next, k.Prev},
-		{k.Favorite, k.FavFilter, k.Add, k.Delete},
+		{k.Favorite, k.FavFilter, k.Add, k.Delete, k.Discover},
 		{k.VolUp, k.VolDown, k.Mute, k.Help, k.Quit},
 	}
 }
