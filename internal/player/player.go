@@ -59,6 +59,7 @@ func (s State) String() string {
 type Status struct {
 	State       State
 	Station     stream.Station
+	TrackTitle  string
 	Err         error
 	StartedAt   time.Time
 	Elapsed     time.Duration
@@ -71,6 +72,11 @@ type Status struct {
 // StreamOpener opens a radio stream URL.
 type StreamOpener interface {
 	Open(ctx context.Context, stationURL string) (*stream.OpenResult, error)
+}
+
+// MetadataOpener is an optional extension of StreamOpener that supports ICY metadata callbacks.
+type MetadataOpener interface {
+	OpenWithMetadata(ctx context.Context, stationURL string, onTitle func(string)) (*stream.OpenResult, error)
 }
 
 type audioSink interface {
@@ -92,6 +98,7 @@ type Options struct {
 	Opener         StreamOpener
 	Sink           audioSink
 	InitialVolume  int
+	InitialMuted   bool
 	MaxRetries     int
 	InitialBackoff time.Duration
 }
@@ -108,17 +115,18 @@ type Player struct {
 	maxRetries     int
 	initialBackoff time.Duration
 
-	mu        sync.Mutex
-	state     State
-	station   stream.Station
+	mu         sync.Mutex
+	state      State
+	station    stream.Station
+	trackTitle string
 	lastPlayed stream.Station
-	hasLast   bool
-	err       error
-	startedAt time.Time
-	volume    int
-	muted     bool
-	attempt   int
-	activeVol *effects.Volume
+	hasLast    bool
+	err        error
+	startedAt  time.Time
+	volume     int
+	muted      bool
+	attempt    int
+	activeVol  *effects.Volume
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -158,6 +166,7 @@ func New(opts Options) *Player {
 		initialBackoff: backoff,
 		state:          StateIdle,
 		volume:         vol,
+		muted:          opts.InitialMuted,
 		events:         make(chan Status, 16),
 	}
 }
@@ -184,6 +193,7 @@ func (p *Player) Play(station stream.Station) {
 	p.cancel = cancel
 	p.done = done
 	p.station = station
+	p.trackTitle = ""
 	p.lastPlayed = station
 	p.hasLast = true
 	p.err = nil
@@ -201,6 +211,7 @@ func (p *Player) Stop() {
 	p.mu.Lock()
 	p.stopLocked()
 	p.state = StateIdle
+	p.trackTitle = ""
 	p.err = nil
 	p.startedAt = time.Time{}
 	p.attempt = 0
@@ -341,7 +352,22 @@ func (p *Player) streamOnce(ctx context.Context, station stream.Station) error {
 	}
 	p.mu.Unlock()
 
-	res, err := p.opener.Open(ctx, station.URL)
+	var (
+		res *stream.OpenResult
+		err error
+	)
+	if mo, ok := p.opener.(MetadataOpener); ok {
+		res, err = mo.OpenWithMetadata(ctx, station.URL, func(title string) {
+			p.mu.Lock()
+			if ctx.Err() == nil && p.trackTitle != title {
+				p.trackTitle = title
+				p.emitLocked()
+			}
+			p.mu.Unlock()
+		})
+	} else {
+		res, err = p.opener.Open(ctx, station.URL)
+	}
 	if err != nil {
 		return err
 	}
@@ -411,6 +437,7 @@ func (p *Player) setError(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.state = StateError
+	p.trackTitle = ""
 	p.err = err
 	p.startedAt = time.Time{}
 	p.activeVol = nil
@@ -437,6 +464,7 @@ func (p *Player) statusLocked() Status {
 	return Status{
 		State:       p.state,
 		Station:     p.station,
+		TrackTitle:  p.trackTitle,
 		Err:         p.err,
 		StartedAt:   p.startedAt,
 		Elapsed:     elapsed,

@@ -22,12 +22,20 @@ func (m Model) View() string {
 	b.WriteByte('\n')
 	b.WriteString(m.renderStationList())
 
-	if m.showHelp {
+	if m.mode == modeAddStation {
+		b.WriteByte('\n')
+		b.WriteString(m.renderAddStationModal())
+	} else if m.showHelp {
 		b.WriteByte('\n')
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
 	} else {
 		b.WriteByte('\n')
-		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop/resume · / search · +/- vol · m mute · ? help · q quit"))
+		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · F favs · a add · d del · / search · ? help · q quit"))
+	}
+
+	if m.notice != "" {
+		b.WriteByte('\n')
+		b.WriteString(m.styles.noticeText.Render("  " + m.notice))
 	}
 
 	return m.styles.app.Render(b.String())
@@ -68,7 +76,11 @@ func (m Model) renderNowPlaying() string {
 	}
 	metaLine := fmt.Sprintf("Elapsed: %s   %s", elapsedText, volText)
 
-	lines := []string{titleLine, metaLine}
+	lines := []string{titleLine}
+	if st.TrackTitle != "" {
+		lines = append(lines, m.styles.trackTitle.Render("Track: "+st.TrackTitle))
+	}
+	lines = append(lines, metaLine)
 	if st.Err != nil {
 		lines = append(lines, m.styles.errorText.Render("Error: "+st.Err.Error()))
 	}
@@ -92,19 +104,27 @@ func (m Model) renderStateBadge(st player.Status) string {
 }
 
 func (m Model) renderSearchBar() string {
-	if m.searching {
-		return "Search: " + m.search.View()
+	favTag := ""
+	if m.favOnly {
+		favTag = m.styles.favBadge.Render(" [★ Favorites]")
+	}
+	if m.mode == modeSearch {
+		return "Search: " + m.search.View() + favTag
 	}
 	if m.search.Value() != "" {
-		return m.styles.mutedText.Render(fmt.Sprintf("Filter: %q (press / to edit, esc to clear)", m.search.Value()))
+		return m.styles.mutedText.Render(fmt.Sprintf("Filter: %q (press / to edit, esc to clear)", m.search.Value())) + favTag
 	}
-	return m.styles.mutedText.Render(fmt.Sprintf("Stations (%d)", len(m.filtered)))
+	return m.styles.mutedText.Render(fmt.Sprintf("Stations (%d)", len(m.filtered))) + favTag
 }
 
 func (m Model) renderStationList() string {
 	rows := m.visibleRows()
 	if len(m.filtered) == 0 {
-		return m.styles.listBox.Width(m.boxWidth()).Render(m.styles.mutedText.Render("No stations match your search."))
+		msg := "No stations match your search."
+		if m.favOnly && m.search.Value() == "" {
+			msg = "No favorite stations yet. Press f on any station to favorite it."
+		}
+		return m.styles.listBox.Width(m.boxWidth()).Render(m.styles.mutedText.Render(msg))
 	}
 
 	end := m.offset + rows
@@ -121,31 +141,55 @@ func (m Model) renderStationList() string {
 			m.status.Station.URL == st.URL &&
 			(m.status.State == player.StatePlaying || m.status.State == player.StateConnecting || m.status.State == player.StateReconnecting)
 
+		fav := "  "
+		if st.Favorite {
+			if isSelected {
+				fav = "★ "
+			} else {
+				fav = m.styles.favStar.Render("★ ")
+			}
+		}
+
 		prefix := "  "
 		if isActive {
-			prefix = m.styles.playingIcon.Render("▶ ")
+			if isSelected {
+				prefix = "▶ "
+			} else {
+				prefix = m.styles.playingIcon.Render("▶ ")
+			}
 		} else if isSelected {
 			prefix = "> "
 		}
 
-		label := st.Name
-		if st.Genre != "" {
-			label += "  " + m.styles.mutedText.Render("("+st.Genre+")")
-		}
-
-		row := prefix + label
 		if isSelected {
-			row = m.styles.selectedRow.Width(innerWidth).Render(fmt.Sprintf("> %s", st.Name))
+			text := fmt.Sprintf("%s%s%s", prefix, fav, st.Name)
 			if st.Genre != "" {
-				row = m.styles.selectedRow.Width(innerWidth).Render(fmt.Sprintf("> %s (%s)", st.Name, st.Genre))
+				text += fmt.Sprintf(" (%s)", st.Genre)
 			}
+			lines = append(lines, m.styles.selectedRow.Width(innerWidth).Render(text))
 		} else {
-			row = m.styles.normalRow.Render(row)
+			label := st.Name
+			if st.Genre != "" {
+				label += "  " + m.styles.mutedText.Render("("+st.Genre+")")
+			}
+			lines = append(lines, m.styles.normalRow.Render(prefix+fav+label))
 		}
-		lines = append(lines, row)
 	}
 
 	return m.styles.listBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) renderAddStationModal() string {
+	lines := []string{
+		m.styles.header.MarginBottom(0).Render("Add Custom Station"),
+		"Name: " + m.addName.View(),
+		"URL:  " + m.addURL.View(),
+	}
+	if m.addErr != "" {
+		lines = append(lines, m.styles.errorText.Render(m.addErr))
+	}
+	lines = append(lines, m.styles.mutedText.Render("tab switch field · enter save · esc cancel"))
+	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
 }
 
 func renderVolumeBar(vol, width int) string {

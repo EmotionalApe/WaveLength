@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -69,11 +70,18 @@ func NewClientWithHTTPClient(hc *http.Client) *Client {
 
 // Open connects to stationURL and validates the HTTP status and Content-Type.
 func (c *Client) Open(ctx context.Context, stationURL string) (*OpenResult, error) {
+	return c.OpenWithMetadata(ctx, stationURL, nil)
+}
+
+// OpenWithMetadata connects to stationURL, requests ICY metadata, and strips
+// inline metadata blocks before returning the audio body.
+func (c *Client) OpenWithMetadata(ctx context.Context, stationURL string, onTitle func(string)) (*OpenResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, stationURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("invalid stream URL: %w", err)
 	}
 	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Icy-MetaData", "1")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -92,8 +100,15 @@ func (c *Client) Open(ctx context.Context, stationURL string) (*OpenResult, erro
 		return nil, err
 	}
 
+	body := resp.Body
+	if metaintStr := strings.TrimSpace(resp.Header.Get("Icy-Metaint")); metaintStr != "" {
+		if metaint, err := strconv.Atoi(metaintStr); err == nil && metaint > 0 {
+			body = newICYReader(resp.Body, metaint, onTitle)
+		}
+	}
+
 	return &OpenResult{
-		Body:        resp.Body,
+		Body:        body,
 		ContentType: contentType,
 		Codec:       codec,
 	}, nil

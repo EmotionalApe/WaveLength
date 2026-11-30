@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"internetradio/internal/config"
 	"internetradio/internal/player"
 	"internetradio/internal/stream"
 )
@@ -23,28 +25,45 @@ func newFakePlayer() *fakePlayer {
 	return &fakePlayer{events: make(chan player.Status, 8)}
 }
 
-func (f *fakePlayer) Play(st stream.Station)            { f.played = append(f.played, st) }
-func (f *fakePlayer) Stop()                             { f.stopped++ }
-func (f *fakePlayer) TogglePlayPause(_ stream.Station)  { f.toggled++ }
-func (f *fakePlayer) AdjustVolume(delta int)            { f.volDelta += delta }
-func (f *fakePlayer) ToggleMute()                       { f.muted = !f.muted }
-func (f *fakePlayer) Status() player.Status             { return player.Status{Volume: 80} }
-func (f *fakePlayer) Events() <-chan player.Status      { return f.events }
-func (f *fakePlayer) Close()                            { f.closed = true }
+func (f *fakePlayer) Play(st stream.Station)           { f.played = append(f.played, st) }
+func (f *fakePlayer) Stop()                            { f.stopped++ }
+func (f *fakePlayer) TogglePlayPause(_ stream.Station) { f.toggled++ }
+func (f *fakePlayer) AdjustVolume(delta int)           { f.volDelta += delta }
+func (f *fakePlayer) ToggleMute()                      { f.muted = !f.muted }
+func (f *fakePlayer) Status() player.Status {
+	return player.Status{Volume: 80 + f.volDelta, Muted: f.muted}
+}
+func (f *fakePlayer) Events() <-chan player.Status { return f.events }
+func (f *fakePlayer) Close()                       { f.closed = true }
+
+func sendRunes(m Model, s string) Model {
+	for _, r := range s {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = updated.(Model)
+	}
+	return m
+}
 
 func TestModelNavigationSearchAndPlaybackKeys(t *testing.T) {
-	stations := []stream.Station{
-		{Name: "Heart 80s", URL: "http://example.com/1", Genre: "80s"},
-		{Name: "Hits of Bollywood", URL: "http://example.com/2", Genre: "Bollywood"},
-		{Name: "Chillout Radio", URL: "http://example.com/3", Genre: "Chillout"},
+	cfg := config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Heart 80s", URL: "http://example.com/1", Genre: "80s"},
+			{Name: "Hits of Bollywood", URL: "http://example.com/2", Genre: "Bollywood"},
+			{Name: "Chillout Radio", URL: "http://example.com/3", Genre: "Chillout"},
+		},
 	}
 	fp := newFakePlayer()
-	m := NewModel(fp, stations)
+	var savedCount int
+	m := NewModel(fp, cfg, func(_ config.Config) error {
+		savedCount++
+		return nil
+	})
 
 	// Move down and press Enter
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
-	m = updated.(Model)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = sendRunes(m, "j")
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 
 	if len(fp.played) != 1 || fp.played[0].Name != "Hits of Bollywood" {
@@ -52,12 +71,7 @@ func TestModelNavigationSearchAndPlaybackKeys(t *testing.T) {
 	}
 
 	// Search filter for "chill"
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	m = updated.(Model)
-	for _, r := range "chill" {
-		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = updated.(Model)
-	}
+	m = sendRunes(m, "/chill")
 	if len(m.filtered) != 1 {
 		t.Fatalf("expected 1 filtered station, got %d", len(m.filtered))
 	}
@@ -65,21 +79,83 @@ func TestModelNavigationSearchAndPlaybackKeys(t *testing.T) {
 	// Clear search with Esc
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
-	if len(m.filtered) != 3 || m.searching {
-		t.Fatalf("expected all 3 stations after Esc, got %d (searching=%v)", len(m.filtered), m.searching)
+	if len(m.filtered) != 3 || m.mode != modeBrowse {
+		t.Fatalf("expected all 3 stations after Esc, got %d (mode=%v)", len(m.filtered), m.mode)
 	}
 
 	// Volume, mute, and quit
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'+'}})
-	m = updated.(Model)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
-	m = updated.(Model)
-	if fp.volDelta != volumeStep || !fp.muted {
-		t.Fatalf("unexpected volume/mute state: volDelta=%d muted=%v", fp.volDelta, fp.muted)
+	m = sendRunes(m, "+m")
+	if fp.volDelta != volumeStep || !fp.muted || savedCount == 0 {
+		t.Fatalf("unexpected volume/mute/save state: volDelta=%d muted=%v saved=%d", fp.volDelta, fp.muted, savedCount)
 	}
 
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
 	if !fp.closed || cmd == nil {
 		t.Fatalf("expected player.Close() and tea.Quit on 'q'")
+	}
+}
+
+func TestModelFavoritesAddDeleteAndTrackTitle(t *testing.T) {
+	cfg := config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Heart 80s", URL: "http://example.com/1", Genre: "80s"},
+			{Name: "User Radio", URL: "http://example.com/user", UserAdded: true},
+		},
+	}
+	fp := newFakePlayer()
+	var lastSaved config.Config
+	m := NewModel(fp, cfg, func(c config.Config) error {
+		lastSaved = c
+		return nil
+	})
+
+	// Toggle favorite on first station and enable favorites-only filter
+	m = sendRunes(m, "fF")
+	if len(m.filtered) != 1 || !m.stations[0].Favorite || !lastSaved.Stations[0].Favorite {
+		t.Fatalf("expected 1 favorite station, got filtered=%d", len(m.filtered))
+	}
+
+	// Turn off favorites filter
+	m = sendRunes(m, "F")
+	if len(m.filtered) != 2 {
+		t.Fatalf("expected 2 stations after clearing fav filter, got %d", len(m.filtered))
+	}
+
+	// Try deleting built-in station (should be blocked)
+	m = sendRunes(m, "d")
+	if len(m.stations) != 2 || !strings.Contains(m.notice, "Only user-added") {
+		t.Fatalf("expected built-in station delete protection, notice=%q", m.notice)
+	}
+
+	// Move to user-added station and delete it
+	m = sendRunes(m, "jd")
+	if len(m.stations) != 1 {
+		t.Fatalf("expected user-added station to be deleted, remaining=%d", len(m.stations))
+	}
+
+	// Add a new station via 'a' modal
+	m = sendRunes(m, "aMy Station")
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	m = sendRunes(m, "https://example.com/live.mp3")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	if len(m.stations) != 2 || m.stations[1].Name != "My Station" || !m.stations[1].UserAdded {
+		t.Fatalf("expected My Station added, got %+v", m.stations)
+	}
+
+	// TrackTitle renders in Now Playing view
+	updated, _ = m.Update(playerStatusMsg(player.Status{
+		State:      player.StatePlaying,
+		Station:    m.stations[1],
+		TrackTitle: "Arijit Singh - Tum Hi Ho",
+		Volume:     80,
+	}))
+	m = updated.(Model)
+	if !strings.Contains(m.View(), "Track: Arijit Singh - Tum Hi Ho") {
+		t.Fatalf("expected TrackTitle in View(), got:\n%s", m.View())
 	}
 }
