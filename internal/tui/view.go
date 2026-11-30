@@ -20,7 +20,16 @@ func (m Model) View() string {
 	b.WriteByte('\n')
 	b.WriteString(m.renderSearchBar())
 	b.WriteByte('\n')
-	b.WriteString(m.renderStationList())
+	if m.shouldShowVisualizerPane() {
+		totalW := m.boxWidth()
+		leftW := (totalW * 62) / 100
+		rightW := totalW - leftW - 1
+		leftBox := m.renderStationListBox(leftW)
+		rightBox := m.renderVisualizerBox(rightW, lipgloss.Height(leftBox))
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftBox, " ", rightBox))
+	} else {
+		b.WriteString(m.renderStationListBox(m.boxWidth()))
+	}
 
 	if m.mode == modeAddStation {
 		b.WriteByte('\n')
@@ -33,7 +42,7 @@ func (m Model) View() string {
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
 	} else {
 		b.WriteByte('\n')
-		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · F favs · a add · d del · r discover · / search · ? help · q quit"))
+		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · a add · d del · r discover · v viz · / search · ? help · q quit"))
 	}
 
 	if m.notice != "" {
@@ -120,14 +129,18 @@ func (m Model) renderSearchBar() string {
 	return m.styles.mutedText.Render(fmt.Sprintf("Stations (%d)", len(m.filtered))) + favTag
 }
 
-func (m Model) renderStationList() string {
+func (m Model) shouldShowVisualizerPane() bool {
+	return m.showVisualizer && m.width >= 90 && m.mode != modeAddStation && m.mode != modeDiscover
+}
+
+func (m Model) renderStationListBox(boxW int) string {
 	rows := m.visibleRows()
 	if len(m.filtered) == 0 {
 		msg := "No stations match your search."
 		if m.favOnly && m.search.Value() == "" {
 			msg = "No favorite stations yet. Press f on any station to favorite it."
 		}
-		return m.styles.listBox.Width(m.boxWidth()).Render(m.styles.mutedText.Render(msg))
+		return m.styles.listBox.Width(boxW).Render(m.styles.mutedText.Render(msg))
 	}
 
 	end := m.offset + rows
@@ -136,7 +149,7 @@ func (m Model) renderStationList() string {
 	}
 
 	var lines []string
-	innerWidth := m.boxWidth() - 4
+	innerWidth := boxW - 4
 	for idx := m.offset; idx < end; idx++ {
 		st := m.stations[m.filtered[idx]]
 		isSelected := idx == m.cursor
@@ -179,7 +192,105 @@ func (m Model) renderStationList() string {
 		}
 	}
 
-	return m.styles.listBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
+	return m.styles.listBox.Width(boxW).Render(strings.Join(lines, "\n"))
+}
+
+var (
+	vizBlocks = []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
+	vizColors = []lipgloss.Color{
+		lipgloss.Color("#5EF2D6"), // mint
+		lipgloss.Color("#74C7EC"), // sky
+		lipgloss.Color("#B4BEFE"), // lavender
+		lipgloss.Color("#F5C2E7"), // pastel pink
+		lipgloss.Color("#FF8FAB"), // soft pink
+	}
+)
+
+func (m Model) renderVisualizerBox(boxW, targetHeight int) string {
+	innerW := boxW - 4
+	if innerW < 20 {
+		innerW = 20
+	}
+	// Reserve 2 lines inside the box: title + status footer.
+	// Box border adds 2 lines vertically.
+	barHeight := targetHeight - 4
+	if barHeight < 4 {
+		barHeight = 4
+	}
+	if barHeight > 12 {
+		barHeight = 12
+	}
+
+	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F5C2E7")).Render("Visualizer ♪")
+
+	numBars := player.SpectrumBands
+	if innerW < numBars {
+		numBars = innerW
+	}
+	leftPad := ""
+	if innerW > numBars {
+		leftPad = strings.Repeat(" ", (innerW-numBars)/2)
+	}
+
+	var footer string
+	switch {
+	case m.status.State != player.StatePlaying:
+		footer = m.styles.mutedText.Render(leftPad + "Idle — press Enter")
+	case m.status.Muted || m.status.Volume == 0:
+		footer = m.styles.mutedText.Render(leftPad + "Muted")
+	default:
+		if numBars < 14 {
+			footer = m.styles.mutedText.Render(leftPad + "Bass Mid High")
+		} else {
+			midStart := (numBars - len("Mid")) / 2
+			gap1 := max(1, midStart-len("Bass"))
+			gap2 := max(1, numBars-len("Bass")-gap1-len("Mid")-len("High"))
+			footer = m.styles.mutedText.Render(
+				leftPad + "Bass" + strings.Repeat(" ", gap1) + "Mid" + strings.Repeat(" ", gap2) + "High",
+			)
+		}
+	}
+
+	lines := make([]string, 0, barHeight+2)
+	lines = append(lines, title)
+
+	for row := barHeight - 1; row >= 0; row-- {
+		colorIdx := (row * len(vizColors)) / barHeight
+		if colorIdx >= len(vizColors) {
+			colorIdx = len(vizColors) - 1
+		}
+		rowStyle := lipgloss.NewStyle().Foreground(vizColors[colorIdx])
+
+		var rowBuilder strings.Builder
+		rowBuilder.WriteString(leftPad)
+		for i := 0; i < numBars; i++ {
+			b := (i * player.SpectrumBands) / numBars
+			val := m.spectrum[b] * float64(barHeight)
+			peakRow := int(m.peaks[b]*float64(barHeight) + 0.5)
+
+			switch {
+			case val >= float64(row+1):
+				rowBuilder.WriteString(rowStyle.Render("█"))
+			case val > float64(row):
+				frac := val - float64(row)
+				step := int(frac*8 + 0.5)
+				if step < 1 {
+					step = 1
+				} else if step > 8 {
+					step = 8
+				}
+				rowBuilder.WriteString(rowStyle.Render(vizBlocks[step]))
+			case peakRow == row && m.peaks[b] > 0.05:
+				rowBuilder.WriteString(rowStyle.Render("▪"))
+			default:
+				rowBuilder.WriteByte(' ')
+			}
+		}
+		lines = append(lines, rowBuilder.String())
+	}
+
+	lines = append(lines, footer)
+	return m.styles.listBox.Width(boxW).Render(strings.Join(lines, "\n"))
 }
 
 func (m Model) renderAddStationModal() string {

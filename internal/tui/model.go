@@ -41,6 +41,7 @@ type PlayerController interface {
 	AdjustVolume(delta int)
 	ToggleMute()
 	Status() player.Status
+	Spectrum() [player.SpectrumBands]float64
 	Events() <-chan player.Status
 	Close()
 }
@@ -80,9 +81,12 @@ type Model struct {
 	discoverErr        string
 	discoverFocusInput bool
 
-	notice    string
-	showHelp  bool
-	help      help.Model
+	notice         string
+	showHelp       bool
+	showVisualizer bool
+	spectrum       [player.SpectrumBands]float64
+	peaks          [player.SpectrumBands]float64
+	help           help.Model
 	keys      keyMap
 	styles    styles
 
@@ -124,9 +128,10 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 		search:        ti,
 		addName:       nameInput,
 		addURL:        urlInput,
-		discoverer:    discovery.NewClient(),
-		discoverInput: discInput,
-		help:          h,
+		discoverer:     discovery.NewClient(),
+		discoverInput:  discInput,
+		showVisualizer: false,
+		help:           h,
 		keys:          defaultKeyMap(),
 		styles:        defaultStyles(),
 		status:        p.Status(),
@@ -147,7 +152,7 @@ func (m *Model) SetDiscoverer(d Discoverer) {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		waitForPlayerEvent(m.player.Events()),
-		tickCmd(),
+		tickCmd(m.isVisualizerActive()),
 	)
 }
 
@@ -166,10 +171,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitForPlayerEvent(m.player.Events())
 
 	case tickMsg:
-		if m.status.State == player.StatePlaying && !m.status.StartedAt.IsZero() {
-			m.status.Elapsed = time.Since(m.status.StartedAt)
+		if m.status.State == player.StatePlaying {
+			if !m.status.StartedAt.IsZero() {
+				m.status.Elapsed = time.Since(m.status.StartedAt)
+			}
+			m.spectrum = m.player.Spectrum()
+			for i := range m.peaks {
+				if m.spectrum[i] >= m.peaks[i] {
+					m.peaks[i] = m.spectrum[i]
+				} else {
+					m.peaks[i] = max(0, m.peaks[i]-0.018)
+				}
+			}
+		} else {
+			m.spectrum = [player.SpectrumBands]float64{}
+			for i := range m.peaks {
+				m.peaks[i] = max(0, m.peaks[i]-0.03)
+			}
 		}
-		return m, tickCmd()
+		return m, tickCmd(m.isVisualizerActive())
 
 	case discoverResultsMsg:
 		m.discoverLoading = false
@@ -310,6 +330,10 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Help):
 		m.showHelp = !m.showHelp
 		m.ensureCursorVisible()
+		return m, nil
+
+	case key.Matches(msg, m.keys.Visualizer):
+		m.showVisualizer = !m.showVisualizer
 		return m, nil
 
 	case key.Matches(msg, m.keys.Search):
@@ -659,8 +683,16 @@ func waitForPlayerEvent(events <-chan player.Status) tea.Cmd {
 	}
 }
 
-func tickCmd() tea.Cmd {
-	return tea.Tick(time.Second, func(t time.Time) tea.Msg {
+func (m Model) isVisualizerActive() bool {
+	return m.showVisualizer && m.width >= 90 && m.status.State == player.StatePlaying
+}
+
+func tickCmd(fast bool) tea.Cmd {
+	interval := time.Second
+	if fast {
+		interval = 33 * time.Millisecond
+	}
+	return tea.Tick(interval, func(t time.Time) tea.Msg {
 		return tickMsg(t)
 	})
 }

@@ -131,7 +131,8 @@ type Player struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	events chan Status
+	analyzer *SpectrumAnalyzer
+	events   chan Status
 }
 
 // New creates a new Player with the given options.
@@ -167,8 +168,14 @@ func New(opts Options) *Player {
 		state:          StateIdle,
 		volume:         vol,
 		muted:          opts.InitialMuted,
+		analyzer:       NewSpectrumAnalyzer(),
 		events:         make(chan Status, 16),
 	}
+}
+
+// Spectrum returns the current 12-band audio spectrum snapshot in [0, 1].
+func (p *Player) Spectrum() [SpectrumBands]float64 {
+	return p.analyzer.Bands()
 }
 
 // Events returns a read-only channel of player status snapshots.
@@ -215,6 +222,7 @@ func (p *Player) Stop() {
 	p.err = nil
 	p.startedAt = time.Time{}
 	p.attempt = 0
+	p.analyzer.Reset()
 	p.emitLocked()
 	p.mu.Unlock()
 }
@@ -411,7 +419,8 @@ func (p *Player) streamOnce(ctx context.Context, station stream.Station) error {
 	p.mu.Unlock()
 
 	donePlaying := make(chan struct{}, 1)
-	p.sink.Play(beep.Seq(volEffect, beep.Callback(func() {
+	tap := newSpectrumTap(volEffect, p.analyzer)
+	p.sink.Play(beep.Seq(tap, beep.Callback(func() {
 		select {
 		case donePlaying <- struct{}{}:
 		default:

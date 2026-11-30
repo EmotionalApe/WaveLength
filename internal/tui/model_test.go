@@ -35,6 +35,9 @@ func (f *fakePlayer) ToggleMute()                      { f.muted = !f.muted }
 func (f *fakePlayer) Status() player.Status {
 	return player.Status{Volume: 80 + f.volDelta, Muted: f.muted}
 }
+func (f *fakePlayer) Spectrum() [player.SpectrumBands]float64 {
+	return [player.SpectrumBands]float64{}
+}
 func (f *fakePlayer) Events() <-chan player.Status { return f.events }
 func (f *fakePlayer) Close()                       { f.closed = true }
 
@@ -230,5 +233,44 @@ func TestModelDiscoverAndImportStation(t *testing.T) {
 	}
 	if savedCount == 0 {
 		t.Fatal("expected config to be persisted on import")
+	}
+}
+
+func TestModelVisualizerToggleAndResponsivePane(t *testing.T) {
+	fp := newFakePlayer()
+	m := NewModel(fp, config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Radio Mirchi", URL: "https://example.com/1"},
+		},
+	}, nil)
+
+	// Visualizer starts closed by default even on wide terminal
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = updated.(Model)
+	if strings.Contains(m.View(), "Visualizer ♪") {
+		t.Fatal("expected Visualizer pane closed by default")
+	}
+
+	// 'v' toggles visualizer on
+	m = sendRunes(m, "v")
+	if !strings.Contains(m.View(), "Visualizer ♪") {
+		t.Fatalf("expected Visualizer pane shown after pressing 'v', got:\n%s", m.View())
+	}
+
+	// Narrow terminal hides visualizer automatically
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 75, Height: 24})
+	m = updated.(Model)
+	if strings.Contains(m.View(), "Visualizer ♪") {
+		t.Fatal("expected Visualizer pane hidden on narrow terminal")
+	}
+
+	// Wide terminal restores it while enabled, and 'v' toggles it off again
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = updated.(Model)
+	m = sendRunes(m, "v")
+	if strings.Contains(m.View(), "Visualizer ♪") {
+		t.Fatal("expected Visualizer pane hidden after pressing 'v' again")
 	}
 }
