@@ -1,6 +1,6 @@
 module internetradio
 
-go 1.21.5
+go 1.27.4
 
 require github.com/gopxl/beep v1.4.0
 
