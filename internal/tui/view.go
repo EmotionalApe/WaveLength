@@ -42,12 +42,15 @@ func (m Model) View() string {
 	} else if m.mode == modeDiscover {
 		b.WriteByte('\n')
 		b.WriteString(m.renderDiscoverModal())
+	} else if m.mode == modeConfirmDelete {
+		b.WriteByte('\n')
+		b.WriteString(m.renderConfirmDeleteModal())
 	} else if m.showHelp {
 		b.WriteByte('\n')
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
 	} else {
 		b.WriteByte('\n')
-		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · a add · d del · r discover · v viz · / search · ? help · q quit"))
+		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f/F fav · a add · d del · r discover · v viz · / search · ? help · q quit"))
 	}
 
 	if m.notice != "" {
@@ -333,8 +336,13 @@ func (m Model) renderDiscoverModal() string {
 		if end > len(m.discoverResults) {
 			end = len(m.discoverResults)
 		}
+		anyNeedsFFmpeg := false
 		for i := start; i < end; i++ {
 			res := m.discoverResults[i]
+			needsFFmpeg := !m.hasFFmpeg && player.RequiresFFmpeg(res.Codec)
+			if needsFFmpeg {
+				anyNeedsFFmpeg = true
+			}
 			prefix := "  "
 			if i == m.discoverCursor && !m.discoverFocusInput {
 				prefix = "> "
@@ -349,6 +357,12 @@ func (m Model) renderDiscoverModal() string {
 					meta += fmt.Sprintf(" %dkbps", res.Bitrate)
 				}
 			}
+			if needsFFmpeg {
+				if meta != "" {
+					meta += " · "
+				}
+				meta += "needs ffmpeg"
+			}
 			row := prefix + res.Name
 			if meta != "" {
 				row += " (" + meta + ")"
@@ -359,6 +373,9 @@ func (m Model) renderDiscoverModal() string {
 			} else {
 				lines = append(lines, m.styles.normalRow.Render(row))
 			}
+		}
+		if anyNeedsFFmpeg {
+			lines = append(lines, m.styles.errorText.Render("Note: ffmpeg not found in PATH — AAC/FLAC stations require ffmpeg."))
 		}
 	}
 
@@ -371,6 +388,15 @@ func (m Model) renderDiscoverModal() string {
 		}
 	}
 	lines = append(lines, m.styles.mutedText.Render(hint))
+	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) renderConfirmDeleteModal() string {
+	lines := []string{
+		m.styles.header.Render("Delete Station"),
+		fmt.Sprintf("Delete %q from your station list?", m.confirmDeleteName),
+		m.styles.mutedText.Render("y / enter confirm · n / esc cancel"),
+	}
 	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
 }
 

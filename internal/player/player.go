@@ -319,7 +319,7 @@ func (p *Player) run(ctx context.Context, station stream.Station, done chan stru
 			attempt = 0
 		}
 
-		if errors.Is(err, stream.ErrUnsupportedCodec) {
+		if errors.Is(err, stream.ErrUnsupportedCodec) || errors.Is(err, ErrFFmpegNotFound) {
 			p.setError(err)
 			return
 		}
@@ -385,11 +385,16 @@ func (p *Player) streamOnce(ctx context.Context, station stream.Station) error {
 	switch res.Codec {
 	case stream.CodecOgg:
 		streamer, format, err = vorbis.Decode(res.Body)
+	case stream.CodecAAC, stream.CodecFLAC:
+		streamer, format, err = decodeWithFFmpeg(ctx, res.Body, res.Codec, res.ContentType)
 	default:
 		streamer, format, err = mp3.Decode(res.Body)
 	}
 	if err != nil {
 		res.Body.Close()
+		if errors.Is(err, ErrFFmpegNotFound) {
+			return err
+		}
 		return fmt.Errorf("decode failed: %w", err)
 	}
 	defer streamer.Close()
