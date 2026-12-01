@@ -14,7 +14,7 @@ import (
 func (m Model) View() string {
 	var b strings.Builder
 
-	b.WriteString(m.styles.header.Render("IndianRadioGo ♪♫"))
+	b.WriteString(m.styles.header.Render("IndianRadioGo"))
 	b.WriteByte('\n')
 	b.WriteString(m.renderNowPlaying())
 	b.WriteByte('\n')
@@ -79,7 +79,7 @@ func (m Model) renderNowPlaying() string {
 	volBar := renderVolumeBar(st.Volume, 10)
 	volText := fmt.Sprintf("Vol: %s %3d%%", volBar, st.Volume)
 	if st.Muted {
-		volText += " " + m.styles.muteBadge.Render("[MUTED]")
+		volText += " " + m.styles.muteBadge.Render("muted")
 	}
 
 	elapsedText := "00:00"
@@ -207,51 +207,26 @@ var (
 )
 
 func (m Model) renderVisualizerBox(boxW, targetHeight int) string {
-	innerW := boxW - 4
-	if innerW < 20 {
-		innerW = 20
+	numBars := boxW - 2
+	if numBars < 16 {
+		numBars = 16
 	}
-	// Reserve 2 lines inside the box: title + status footer.
-	// Box border adds 2 lines vertically.
-	barHeight := targetHeight - 4
+	// Reserve 1 line inside the box for the title; box border adds 2 lines vertically.
+	barHeight := targetHeight - 3
 	if barHeight < 4 {
 		barHeight = 4
 	}
-	if barHeight > 12 {
-		barHeight = 12
-	}
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F5C2E7")).Render("Visualizer ♪")
-
-	numBars := player.SpectrumBands
-	if innerW < numBars {
-		numBars = innerW
-	}
-	leftPad := ""
-	if innerW > numBars {
-		leftPad = strings.Repeat(" ", (innerW-numBars)/2)
-	}
-
-	var footer string
+	titleText := "Visualizer"
 	switch {
 	case m.status.State != player.StatePlaying:
-		footer = m.styles.mutedText.Render(leftPad + "Idle — press Enter")
+		titleText += "  " + m.styles.mutedText.Render("Idle")
 	case m.status.Muted || m.status.Volume == 0:
-		footer = m.styles.mutedText.Render(leftPad + "Muted")
-	default:
-		if numBars < 14 {
-			footer = m.styles.mutedText.Render(leftPad + "Bass Mid High")
-		} else {
-			midStart := (numBars - len("Mid")) / 2
-			gap1 := max(1, midStart-len("Bass"))
-			gap2 := max(1, numBars-len("Bass")-gap1-len("Mid")-len("High"))
-			footer = m.styles.mutedText.Render(
-				leftPad + "Bass" + strings.Repeat(" ", gap1) + "Mid" + strings.Repeat(" ", gap2) + "High",
-			)
-		}
+		titleText += "  " + m.styles.mutedText.Render("Muted")
 	}
+	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F5C2E7")).Render(titleText)
 
-	lines := make([]string, 0, barHeight+2)
+	lines := make([]string, 0, barHeight+1)
 	lines = append(lines, title)
 
 	for row := barHeight - 1; row >= 0; row-- {
@@ -262,11 +237,20 @@ func (m Model) renderVisualizerBox(boxW, targetHeight int) string {
 		rowStyle := lipgloss.NewStyle().Foreground(vizColors[colorIdx])
 
 		var rowBuilder strings.Builder
-		rowBuilder.WriteString(leftPad)
 		for i := 0; i < numBars; i++ {
-			b := (i * player.SpectrumBands) / numBars
-			val := m.spectrum[b] * float64(barHeight)
-			peakRow := int(m.peaks[b]*float64(barHeight) + 0.5)
+			pos := 0.0
+			if numBars > 1 {
+				pos = float64(i) * float64(player.SpectrumBands-1) / float64(numBars-1)
+			}
+			b0 := int(pos)
+			b1 := min(b0+1, player.SpectrumBands-1)
+			t := pos - float64(b0)
+
+			spec := m.spectrum[b0]*(1-t) + m.spectrum[b1]*t
+			peak := m.peaks[b0]*(1-t) + m.peaks[b1]*t
+
+			val := spec * float64(barHeight)
+			peakRow := int(peak*float64(barHeight) + 0.5)
 
 			switch {
 			case val >= float64(row+1):
@@ -280,7 +264,7 @@ func (m Model) renderVisualizerBox(boxW, targetHeight int) string {
 					step = 8
 				}
 				rowBuilder.WriteString(rowStyle.Render(vizBlocks[step]))
-			case peakRow == row && m.peaks[b] > 0.05:
+			case peakRow == row && peak > 0.05:
 				rowBuilder.WriteString(rowStyle.Render("▪"))
 			default:
 				rowBuilder.WriteByte(' ')
@@ -289,7 +273,6 @@ func (m Model) renderVisualizerBox(boxW, targetHeight int) string {
 		lines = append(lines, rowBuilder.String())
 	}
 
-	lines = append(lines, footer)
 	return m.styles.listBox.Width(boxW).Render(strings.Join(lines, "\n"))
 }
 

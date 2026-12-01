@@ -249,20 +249,20 @@ func TestModelVisualizerToggleAndResponsivePane(t *testing.T) {
 	// Visualizer starts closed by default even on wide terminal
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
 	m = updated.(Model)
-	if strings.Contains(m.View(), "Visualizer ♪") {
+	if strings.Contains(m.View(), "Visualizer") {
 		t.Fatal("expected Visualizer pane closed by default")
 	}
 
 	// 'v' toggles visualizer on
 	m = sendRunes(m, "v")
-	if !strings.Contains(m.View(), "Visualizer ♪") {
+	if !strings.Contains(m.View(), "Visualizer") {
 		t.Fatalf("expected Visualizer pane shown after pressing 'v', got:\n%s", m.View())
 	}
 
 	// Narrow terminal hides visualizer automatically
 	updated, _ = m.Update(tea.WindowSizeMsg{Width: 75, Height: 24})
 	m = updated.(Model)
-	if strings.Contains(m.View(), "Visualizer ♪") {
+	if strings.Contains(m.View(), "Visualizer") {
 		t.Fatal("expected Visualizer pane hidden on narrow terminal")
 	}
 
@@ -270,7 +270,7 @@ func TestModelVisualizerToggleAndResponsivePane(t *testing.T) {
 	updated, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
 	m = updated.(Model)
 	m = sendRunes(m, "v")
-	if strings.Contains(m.View(), "Visualizer ♪") {
+	if strings.Contains(m.View(), "Visualizer") {
 		t.Fatal("expected Visualizer pane hidden after pressing 'v' again")
 	}
 }
