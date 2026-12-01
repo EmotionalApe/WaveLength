@@ -25,8 +25,8 @@ flowchart LR
 | --- | --- | --- |
 | `main` | Parses CLI flags (`--station`, `--volume`, `--config`, `--version`), loads config, initializes the audio device once, wires dependencies, and starts the Bubble Tea program. | `cliOptions`, `parseCLI`, `resolveStation` |
 | `internal/config` | Manages OS-specific config paths (`os.UserConfigDir`), first-run default seeding, volume clamping (`0`–`100`), and atomic file writes. | `Config`, `DefaultPath`, `Load`, `Save` |
-| `internal/stream` | Opens live HTTP/HTTPS audio streams, validates 2xx status and `Content-Type` (`MP3` / `Ogg Vorbis`), and strips inline Shoutcast/Icecast metadata blocks. | `Station`, `Client`, `OpenResult`, `icyReader` |
-| `internal/player` | Owns the playback state machine, decoding, resampling, volume/mute effects, exponential-backoff auto-reconnect, non-blocking status events, and live FFT spectrum analysis. | `Player`, `Status`, `State`, `StreamOpener`, `MetadataOpener`, `SpectrumAnalyzer` |
+| `internal/stream` | Opens live HTTP/HTTPS audio streams, validates 2xx status and `Content-Type` (`MP3`, `Ogg Vorbis`, `AAC/AAC+`, `FLAC`), and strips inline Shoutcast/Icecast metadata blocks. | `Station`, `Client`, `OpenResult`, `icyReader` |
+| `internal/player` | Owns the playback state machine, decoding (native MP3/Vorbis + `ffmpeg` subprocess for AAC/FLAC), resampling, volume/mute effects, exponential-backoff auto-reconnect, non-blocking status events, and live FFT spectrum analysis. | `Player`, `Status`, `State`, `StreamOpener`, `MetadataOpener`, `SpectrumAnalyzer` |
 | `internal/discovery` | Queries the Radio Browser directory API with `country:`, `tag:`, `lang:`, or name filters and maps results into `stream.Station` values. | `Client`, `SearchResult` |
 | `internal/tui` | Implements the Bubble Tea `Model`/`Update`/`View` loop, keyboard handling, modals, search/favorites filtering, and responsive layout (including the side-by-side spectrum visualizer). | `Model`, `PlayerController`, `Discoverer`, `keyMap` |
 
@@ -36,10 +36,10 @@ flowchart LR
    `stream.Client` configures `net.Dialer`, TLS handshake, and `ResponseHeaderTimeout` (10s each), while intentionally leaving `http.Client.Timeout` unset so continuous live radio streams are never terminated mid-playback. Requests send `Icy-MetaData: 1`.
 2. **Inline ICY Demuxing (`internal/stream/icy.go`)**
    If the server responds with `Icy-Metaint`, `OpenWithMetadata` wraps `resp.Body` in an `icyReader`. Every `metaint` audio bytes, `icyReader` reads the length-prefixed metadata block, extracts `StreamTitle='...';`, and invokes the callback whenever the track title changes.
-3. **Decoding, Resampling & Effects (`internal/player/player.go`)**
-   `Player.streamOnce` decodes the body with `gopxl/beep/mp3` or `gopxl/beep/vorbis`, resamples to `44100` Hz (`SpeakerSampleRate`) when the source rate differs, wraps the stream in `effects.Volume` (`Base: 2`), and passes it through `spectrumTap` to `audioSink` (`speaker.Play`).
+3. **Decoding, Resampling & Effects (`internal/player/player.go`, `internal/player/ffmpeg.go`)**
+   `Player.streamOnce` decodes MP3 and Ogg Vorbis natively with `gopxl/beep/mp3` or `gopxl/beep/vorbis`, and pipes `CodecAAC` (`audio/aacp`, `audio/aac`, M4A/MP4) and `CodecFLAC` streams through an `ffmpeg` subprocess (`s16le`, stereo, `44100` Hz) wrapped in `ffmpegStreamer`. The decoded stream is resampled to `44100` Hz (`SpeakerSampleRate`) when the source rate differs, wrapped in `effects.Volume` (`Base: 2`), and passed through `spectrumTap` to `audioSink` (`speaker.Play`).
 4. **Auto-Reconnect (`internal/player/player.go`)**
-   `Player.run` retries unexpected disconnects with exponential backoff (`initialBackoff << (attempt - 1)` up to `maxRetries`, default `5`). If a stream runs stably for at least `10s` (`stableStreamThreshold`), the retry counter resets. Unsupported codecs (`stream.ErrUnsupportedCodec`) transition immediately to `StateError` without retrying.
+   `Player.run` retries unexpected disconnects with exponential backoff (`initialBackoff << (attempt - 1)` up to `maxRetries`, default `5`). If a stream runs stably for at least `10s` (`stableStreamThreshold`), the retry counter resets. Unsupported codecs (`stream.ErrUnsupportedCodec`) and missing `ffmpeg` (`player.ErrFFmpegNotFound`) transition immediately to `StateError` without retrying.
 
 ## Real-Time Spectrum Visualizer
 

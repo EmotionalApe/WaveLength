@@ -330,3 +330,22 @@ func TestStaleDiscoverResultsIgnoredWhenModalClosed(t *testing.T) {
 		t.Fatalf("expected stale discoverResultsMsg to be ignored outside modeDiscover, got %d", len(m.discoverResults))
 	}
 }
+
+func TestDiscoverModalShowsFFmpegWarningForAACWhenMissing(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{Version: 1, Volume: 80}, nil)
+	m.hasFFmpeg = false
+	m.mode = modeDiscover
+	m.width = 100
+	m.height = 30
+	m.discoverResults = []discovery.SearchResult{
+		{Name: "AAC Plus FM", URL: "https://example.com/aac", Country: "US", Codec: "AAC+", Bitrate: 64},
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "needs ffmpeg") {
+		t.Fatalf("expected discover modal to mark AAC+ station with 'needs ffmpeg', got:\n%s", view)
+	}
+	if !strings.Contains(view, "ffmpeg not found in PATH") {
+		t.Fatalf("expected discover modal to show ffmpeg missing note, got:\n%s", view)
+	}
+}

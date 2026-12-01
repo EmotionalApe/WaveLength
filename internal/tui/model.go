@@ -82,6 +82,7 @@ type Model struct {
 	discoverFocusInput bool
 
 	notice         string
+	hasFFmpeg      bool
 	showHelp       bool
 	showVisualizer bool
 	spectrum       [player.SpectrumBands]float64
@@ -130,6 +131,7 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 		addURL:        urlInput,
 		discoverer:     discovery.NewClient(),
 		discoverInput:  discInput,
+		hasFFmpeg:      player.HasFFmpeg(),
 		showVisualizer: false,
 		help:           h,
 		keys:          defaultKeyMap(),

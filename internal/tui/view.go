@@ -333,8 +333,13 @@ func (m Model) renderDiscoverModal() string {
 		if end > len(m.discoverResults) {
 			end = len(m.discoverResults)
 		}
+		anyNeedsFFmpeg := false
 		for i := start; i < end; i++ {
 			res := m.discoverResults[i]
+			needsFFmpeg := !m.hasFFmpeg && player.RequiresFFmpeg(res.Codec)
+			if needsFFmpeg {
+				anyNeedsFFmpeg = true
+			}
 			prefix := "  "
 			if i == m.discoverCursor && !m.discoverFocusInput {
 				prefix = "> "
@@ -349,6 +354,12 @@ func (m Model) renderDiscoverModal() string {
 					meta += fmt.Sprintf(" %dkbps", res.Bitrate)
 				}
 			}
+			if needsFFmpeg {
+				if meta != "" {
+					meta += " · "
+				}
+				meta += "needs ffmpeg"
+			}
 			row := prefix + res.Name
 			if meta != "" {
 				row += " (" + meta + ")"
@@ -359,6 +370,9 @@ func (m Model) renderDiscoverModal() string {
 			} else {
 				lines = append(lines, m.styles.normalRow.Render(row))
 			}
+		}
+		if anyNeedsFFmpeg {
+			lines = append(lines, m.styles.errorText.Render("Note: ffmpeg not found in PATH — AAC/FLAC stations require ffmpeg."))
 		}
 	}
 

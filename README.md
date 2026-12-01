@@ -5,7 +5,7 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
 ## Features
 
 - **Responsive TUI** built with `bubbletea`, `lipgloss`, and `bubbles`
-- **Reliable Audio Engine** built on `gopxl/beep` with 44.1 kHz resampling, in-app volume & mute, MP3 and Ogg/Vorbis support, and exponential-backoff auto-reconnect
+- **Reliable Audio Engine** built on `gopxl/beep` with 44.1 kHz resampling, in-app volume & mute, native MP3 and Ogg/Vorbis decoding (plus optional `ffmpeg`-backed AAC/AAC+ and FLAC support), and exponential-backoff auto-reconnect
 - **Live ICY Metadata** (`StreamTitle`) parsing to display the current song/artist in the Now Playing bar
 - **Real-Time Spectrum Visualizer** (`v`) powered by a pure-Go 28-band Cooley-Tukey FFT analyzer
 - **Externalized Persistence** in your OS config directory (`wavelength/config.json`) for stations, favorites, volume, mute state, and last-played station
@@ -19,6 +19,7 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
   ```bash
   sudo apt-get install -y libasound2-dev pkg-config
   ```
+- **Optional (`ffmpeg`) for AAC/AAC+ & FLAC streams**: MP3 and Ogg Vorbis streams work out of the box with no external dependencies. Streams using AAC/AAC+ (`audio/aacp`, `audio/aac`, M4A/MP4) or FLAC require `ffmpeg` on your `PATH`; if `ffmpeg` is missing, WaveLength flags those stations in the Discover modal and shows a clear error on playback.
 
 ## Installation
 
