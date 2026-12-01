@@ -1,4 +1,4 @@
-# IndianRadioGo
+# WaveLength
 
 A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Browse, search, favorite, discover, and stream live internet radio stations directly from your terminal with zero GUI dependencies.
 
@@ -7,7 +7,7 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
 - **Responsive TUI** built with `bubbletea`, `lipgloss`, and `bubbles`
 - **Reliable Audio Engine** built on `gopxl/beep` with 44.1 kHz resampling, in-app volume & mute, MP3 and Ogg/Vorbis support, and exponential-backoff auto-reconnect
 - **Live ICY Metadata** (`StreamTitle`) parsing to display the current song/artist in the Now Playing bar
-- **Externalized Persistence** in your OS config directory (`indianradio/config.json`) for stations, favorites, volume, mute state, and last-played station
+- **Externalized Persistence** in your OS config directory (`wavelength/config.json`) for stations, favorites, volume, mute state, and last-played station
 - **Radio Browser Discovery** (`r`) to search and import stations by name, country, language, or tag
 - **CLI Quick-Start Flags** (`--station`, `--volume`, `--config`, `--version`)
 
@@ -15,26 +15,26 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
 
 ### Prebuilt Binaries
 
-Download the latest release archive for Windows, macOS, or Linux from the [GitHub Releases](https://github.com/EmotionalApe/IndianRadioGo/releases) page, extract the `indianradio` binary, and place it in your `PATH`.
+Download the latest release archive for Windows, macOS, or Linux from the [GitHub Releases](https://github.com/EmotionalApe/WaveLength/releases) page, extract the `wavelength` binary, and place it in your `PATH`.
 
 ### Using `go install`
 
 ```bash
-go install github.com/EmotionalApe/IndianRadioGo@latest
+go install github.com/EmotionalApe/WaveLength@latest
 ```
 
 ### Build from Source
 
 ```bash
-git clone https://github.com/EmotionalApe/IndianRadioGo.git
-cd IndianRadioGo
-go build -o indianradio .
+git clone https://github.com/EmotionalApe/WaveLength.git
+cd WaveLength
+go build -o wavelength .
 ```
 
 ## Usage & CLI Flags
 
 ```bash
-indianradio [flags]
+wavelength [flags]
 ```
 
 | Flag | Description |
@@ -76,10 +76,10 @@ Press `Enter` to search, `↑`/`↓` (or `j`/`k`) to select a station, and `Ente
 
 ## Configuration Format
 
-On first run, IndianRadioGo seeds a curated default station list at:
-- **Windows**: `%AppData%\indianradio\config.json`
-- **macOS**: `~/Library/Application Support/indianradio/config.json`
-- **Linux**: `$XDG_CONFIG_HOME/indianradio/config.json` (or `~/.config/indianradio/config.json`)
+On first run, WaveLength seeds a curated default station list at:
+- **Windows**: `%AppData%\wavelength\config.json`
+- **macOS**: `~/Library/Application Support/wavelength/config.json`
+- **Linux**: `$XDG_CONFIG_HOME/wavelength/config.json` (or `~/.config/wavelength/config.json`)
 
 Example `config.json`:
 

@@ -1,6 +1,6 @@
 version: 2
 
-project_name: indianradio
+project_name: wavelength
 
 before:
   hooks:
@@ -8,9 +8,9 @@ before:
     - go test ./...
 
 builds:
-  - id: indianradio
+  - id: wavelength
     main: .
-    binary: indianradio
+    binary: wavelength
     env:
       - CGO_ENABLED=0
     goos:

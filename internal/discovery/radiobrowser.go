@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
 const defaultBaseURL = "https://de1.api.radio-browser.info"
@@ -58,7 +58,7 @@ func NewClient() *Client {
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-		UserAgent: "IndianRadioGo/1.0",
+		UserAgent: "WaveLength/1.0",
 	}
 }
 
@@ -104,7 +104,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchR
 	}
 	ua := c.UserAgent
 	if ua == "" {
-		ua = "IndianRadioGo/1.0"
+		ua = "WaveLength/1.0"
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", "application/json")

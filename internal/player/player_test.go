@@ -11,7 +11,7 @@ import (
 
 	"github.com/gopxl/beep"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
 type mockSink struct {

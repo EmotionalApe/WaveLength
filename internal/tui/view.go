@@ -7,14 +7,19 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"internetradio/internal/player"
+	"wavelength/internal/player"
 )
+
+const appBanner = `█   █              █                █  █
+█ █ █ ▄▀█ █ █ ▄▀█  █   ▄▀█ █▀█ ▄▀█ ▀█▀ █▀█
+▀▄▀▄▀ ▀▄█ ▀▄▀ ▀▄▄  █▄▄ ▀▄▄ █ █ ▀▄█  ▀▄ █ █
+                               ▄▄▀`
 
 // View renders the TUI layout.
 func (m Model) View() string {
 	var b strings.Builder
 
-	b.WriteString(m.styles.header.Render("IndianRadioGo"))
+	b.WriteString(m.renderHeader())
 	b.WriteByte('\n')
 	b.WriteString(m.renderNowPlaying())
 	b.WriteByte('\n')
@@ -51,6 +56,13 @@ func (m Model) View() string {
 	}
 
 	return m.styles.app.Render(b.String())
+}
+
+func (m Model) renderHeader() string {
+	if m.boxWidth() < 42 {
+		return m.styles.header.Render("WaveLength")
+	}
+	return m.styles.header.Render(appBanner)
 }
 
 func (m Model) boxWidth() int {

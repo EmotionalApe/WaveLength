@@ -1,4 +1,4 @@
-module internetradio
+module wavelength
 
 go 1.27.4
 

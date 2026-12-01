@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
 const currentVersion = 1
@@ -21,13 +21,13 @@ type Config struct {
 	Stations      []stream.Station `json:"stations"`
 }
 
-// DefaultPath returns the OS-specific config.json path for IndianRadioGo.
+// DefaultPath returns the OS-specific config.json path for WaveLength.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("locate user config dir: %w", err)
 	}
-	return filepath.Join(dir, "indianradio", "config.json"), nil
+	return filepath.Join(dir, "wavelength", "config.json"), nil
 }
 
 // DefaultConfig returns a fresh Config seeded with default stations and volume.

@@ -11,10 +11,10 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"internetradio/internal/config"
-	"internetradio/internal/discovery"
-	"internetradio/internal/player"
-	"internetradio/internal/stream"
+	"wavelength/internal/config"
+	"wavelength/internal/discovery"
+	"wavelength/internal/player"
+	"wavelength/internal/stream"
 )
 
 const volumeStep = 5
@@ -53,7 +53,7 @@ type discoverResultsMsg struct {
 	err     error
 }
 
-// Model is the Bubble Tea model for IndianRadioGo.
+// Model is the Bubble Tea model for WaveLength.
 type Model struct {
 	player        PlayerController
 	cfgVersion    int
@@ -536,7 +536,7 @@ func (m Model) selectedStation() (stream.Station, bool) {
 }
 
 func (m *Model) visibleRows() int {
-	reserved := 13
+	reserved := 16
 	if m.showHelp {
 		reserved += 7
 	}

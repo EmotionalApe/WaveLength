@@ -7,10 +7,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"internetradio/internal/config"
-	"internetradio/internal/discovery"
-	"internetradio/internal/player"
-	"internetradio/internal/stream"
+	"wavelength/internal/config"
+	"wavelength/internal/discovery"
+	"wavelength/internal/player"
+	"wavelength/internal/stream"
 )
 
 type fakePlayer struct {
@@ -272,5 +272,32 @@ func TestModelVisualizerToggleAndResponsivePane(t *testing.T) {
 	m = sendRunes(m, "v")
 	if strings.Contains(m.View(), "Visualizer") {
 		t.Fatal("expected Visualizer pane hidden after pressing 'v' again")
+	}
+}
+
+func TestHeaderBannerAndFallback(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Radio Mirchi", URL: "https://example.com/1"},
+		},
+	}, nil)
+
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updated.(Model)
+	view := m.View()
+	if !strings.Contains(view, "▀▄▀▄▀") {
+		t.Fatalf("expected large WaveLength banner in wide terminal View(), got:\n%s", view)
+	}
+	if strings.Contains(view, "IndianRadioGo") {
+		t.Fatalf("did not expect old app name in View(), got:\n%s", view)
+	}
+
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	m = updated.(Model)
+	narrowView := m.View()
+	if !strings.Contains(narrowView, "WaveLength") {
+		t.Fatalf("expected compact WaveLength header in narrow terminal View(), got:\n%s", narrowView)
 	}
 }

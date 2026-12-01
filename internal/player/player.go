@@ -13,7 +13,7 @@ import (
 	"github.com/gopxl/beep/speaker"
 	"github.com/gopxl/beep/vorbis"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
 // SpeakerSampleRate is the fixed sample rate used to initialize the audio device.
