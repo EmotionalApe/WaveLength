@@ -84,8 +84,7 @@ func defaultStyles() styles {
 			Bold(true).
 			Foreground(lipgloss.Color("196")),
 		muteBadge: lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("196")),
+			Foreground(lipgloss.Color("#FF8FAB")),
 		errorText: lipgloss.NewStyle().
 			Foreground(lipgloss.Color("203")),
 		helpBox: lipgloss.NewStyle().

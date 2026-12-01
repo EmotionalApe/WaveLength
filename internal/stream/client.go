@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const defaultUserAgent = "IndianRadioGo/1.0"
+const defaultUserAgent = "WaveLength/1.0"
 
 // Codec identifies the audio stream container/encoding format.
 type Codec int

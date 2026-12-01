@@ -7,10 +7,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"internetradio/internal/config"
-	"internetradio/internal/discovery"
-	"internetradio/internal/player"
-	"internetradio/internal/stream"
+	"wavelength/internal/config"
+	"wavelength/internal/discovery"
+	"wavelength/internal/player"
+	"wavelength/internal/stream"
 )
 
 type fakePlayer struct {
@@ -34,6 +34,9 @@ func (f *fakePlayer) AdjustVolume(delta int)           { f.volDelta += delta }
 func (f *fakePlayer) ToggleMute()                      { f.muted = !f.muted }
 func (f *fakePlayer) Status() player.Status {
 	return player.Status{Volume: 80 + f.volDelta, Muted: f.muted}
+}
+func (f *fakePlayer) Spectrum() [player.SpectrumBands]float64 {
+	return [player.SpectrumBands]float64{}
 }
 func (f *fakePlayer) Events() <-chan player.Status { return f.events }
 func (f *fakePlayer) Close()                       { f.closed = true }
@@ -230,5 +233,100 @@ func TestModelDiscoverAndImportStation(t *testing.T) {
 	}
 	if savedCount == 0 {
 		t.Fatal("expected config to be persisted on import")
+	}
+}
+
+func TestModelVisualizerToggleAndResponsivePane(t *testing.T) {
+	fp := newFakePlayer()
+	m := NewModel(fp, config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Radio Mirchi", URL: "https://example.com/1"},
+		},
+	}, nil)
+
+	// Visualizer starts closed by default even on wide terminal
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = updated.(Model)
+	if strings.Contains(m.View(), "Visualizer") {
+		t.Fatal("expected Visualizer pane closed by default")
+	}
+
+	// 'v' toggles visualizer on
+	m = sendRunes(m, "v")
+	if !strings.Contains(m.View(), "Visualizer") {
+		t.Fatalf("expected Visualizer pane shown after pressing 'v', got:\n%s", m.View())
+	}
+
+	// Narrow terminal hides visualizer automatically
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 75, Height: 24})
+	m = updated.(Model)
+	if strings.Contains(m.View(), "Visualizer") {
+		t.Fatal("expected Visualizer pane hidden on narrow terminal")
+	}
+
+	// Wide terminal restores it while enabled, and 'v' toggles it off again
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = updated.(Model)
+	m = sendRunes(m, "v")
+	if strings.Contains(m.View(), "Visualizer") {
+		t.Fatal("expected Visualizer pane hidden after pressing 'v' again")
+	}
+}
+
+func TestHeaderBannerAndFallback(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{
+		Version: 1,
+		Volume:  80,
+		Stations: []stream.Station{
+			{Name: "Radio Mirchi", URL: "https://example.com/1"},
+		},
+	}, nil)
+
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updated.(Model)
+	view := m.View()
+	if !strings.Contains(view, "▀▄▀▄▀") {
+		t.Fatalf("expected large WaveLength banner in wide terminal View(), got:\n%s", view)
+	}
+	if strings.Contains(view, "IndianRadioGo") {
+		t.Fatalf("did not expect old app name in View(), got:\n%s", view)
+	}
+
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	m = updated.(Model)
+	narrowView := m.View()
+	if !strings.Contains(narrowView, "WaveLength") {
+		t.Fatalf("expected compact WaveLength header in narrow terminal View(), got:\n%s", narrowView)
+	}
+}
+
+func TestImportDiscoveredStationRejectsInvalidScheme(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{Version: 1, Volume: 80}, nil)
+	m.mode = modeDiscover
+	m.importDiscoveredStation(discovery.SearchResult{
+		Name: "Legacy MMS",
+		URL:  "mms://stream.example.com/live",
+	})
+	if len(m.stations) != 0 {
+		t.Fatalf("expected invalid URL scheme to be rejected, got %d stations", len(m.stations))
+	}
+	if m.discoverErr == "" {
+		t.Fatal("expected discoverErr to be set for invalid URL scheme")
+	}
+}
+
+func TestStaleDiscoverResultsIgnoredWhenModalClosed(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{Version: 1, Volume: 80}, nil)
+	m.mode = modeBrowse
+	m.discoverLoading = false
+
+	updated, _ := m.Update(discoverResultsMsg{
+		results: []discovery.SearchResult{{Name: "Late Station", URL: "https://example.com/late.mp3"}},
+	})
+	m = updated.(Model)
+	if len(m.discoverResults) != 0 {
+		t.Fatalf("expected stale discoverResultsMsg to be ignored outside modeDiscover, got %d", len(m.discoverResults))
 	}
 }

@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
 func TestLoadSeedsDefaultConfigOnFirstRun(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "indianradio", "config.json")
+	path := filepath.Join(t.TempDir(), "wavelength", "config.json")
 
 	cfg, err := Load(path)
 	if err != nil {

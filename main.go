@@ -12,10 +12,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"internetradio/internal/config"
-	"internetradio/internal/player"
-	"internetradio/internal/stream"
-	"internetradio/internal/tui"
+	"wavelength/internal/config"
+	"wavelength/internal/player"
+	"wavelength/internal/stream"
+	"wavelength/internal/tui"
 )
 
 var version = "dev"
@@ -30,7 +30,7 @@ type cliOptions struct {
 
 func parseCLI(args []string, stderr io.Writer) (cliOptions, error) {
 	var opts cliOptions
-	fs := flag.NewFlagSet("indianradio", flag.ContinueOnError)
+	fs := flag.NewFlagSet("wavelength", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	fs.StringVar(&opts.station, "station", "", "Start playing a station by name or 1-based index")
@@ -119,7 +119,7 @@ func main() {
 	}
 
 	if opts.version {
-		fmt.Printf("IndianRadioGo %s\n", version)
+		fmt.Printf("WaveLength %s\n", version)
 		return
 	}
 
@@ -144,9 +144,10 @@ func main() {
 	}
 
 	p := player.New(player.Options{
-		Opener:        stream.NewClient(),
-		InitialVolume: cfg.Volume,
-		InitialMuted:  cfg.Muted,
+		Opener:           stream.NewClient(),
+		InitialVolume:    cfg.Volume,
+		HasInitialVolume: true,
+		InitialMuted:     cfg.Muted,
 	})
 	defer p.Close()
 

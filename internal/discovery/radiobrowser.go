@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"internetradio/internal/stream"
+	"wavelength/internal/stream"
 )
 
-const defaultBaseURL = "https://de1.api.radio-browser.info"
+const (
+	defaultBaseURL   = "https://all.api.radio-browser.info"
+	maxResponseBytes = 2 << 20 // 2 MiB
+)
 
 // SearchResult represents a station returned by the Radio Browser API.
 type SearchResult struct {
@@ -58,7 +62,7 @@ func NewClient() *Client {
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-		UserAgent: "IndianRadioGo/1.0",
+		UserAgent: "WaveLength/1.0",
 	}
 }
 
@@ -104,7 +108,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchR
 	}
 	ua := c.UserAgent
 	if ua == "" {
-		ua = "IndianRadioGo/1.0"
+		ua = "WaveLength/1.0"
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", "application/json")
@@ -125,7 +129,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchR
 	}
 
 	var raw []apiStation
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("decode radio browser response: %w", err)
 	}
 

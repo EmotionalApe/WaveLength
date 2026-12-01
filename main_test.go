@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"internetradio/internal/config"
-	"internetradio/internal/stream"
+	"wavelength/internal/config"
+	"wavelength/internal/stream"
 )
 
 func TestParseCLI(t *testing.T) {
