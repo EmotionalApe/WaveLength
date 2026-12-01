@@ -12,6 +12,14 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
 - **Radio Browser Discovery** (`r`) to search and import stations by name, country, language, or tag
 - **CLI Quick-Start Flags** (`--station`, `--volume`, `--config`, `--version`)
 
+## Requirements
+
+- **Windows & macOS**: No external audio dependencies required (uses native OS audio APIs).
+- **Linux**: Requires **ALSA** (`libasound.so.2`) at runtime for audio output (for example, `libasound2` / `libasound2t64` on Debian/Ubuntu or `alsa-lib` on Fedora/Arch). When running tests or building on Debian/Ubuntu with system audio headers, install `libasound2-dev` and `pkg-config`:
+  ```bash
+  sudo apt-get install -y libasound2-dev pkg-config
+  ```
+
 ## Installation
 
 ### Prebuilt Binaries
