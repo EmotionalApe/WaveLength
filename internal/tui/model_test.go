@@ -128,19 +128,33 @@ func TestModelFavoritesAddDeleteAndTrackTitle(t *testing.T) {
 		t.Fatalf("expected 2 stations after clearing fav filter, got %d", len(m.filtered))
 	}
 
-	// Delete user-added station (with cursor on second station)
+	// Pressing d on user-added station opens confirmation modal; 'n' cancels
 	m = sendRunes(m, "jd")
-	if len(m.stations) != 1 || m.stations[0].Name != "Heart 80s" {
+	if m.mode != modeConfirmDelete {
+		t.Fatalf("expected modeConfirmDelete, got %v", m.mode)
+	}
+	if !strings.Contains(m.View(), "Delete Station") {
+		t.Fatalf("expected delete confirmation modal in View(), got:\n%s", m.View())
+	}
+	m = sendRunes(m, "n")
+	if m.mode != modeBrowse || len(m.stations) != 2 {
+		t.Fatalf("expected cancel to keep 2 stations in modeBrowse, got mode=%v len=%d", m.mode, len(m.stations))
+	}
+
+	// Confirm deletion with 'y'
+	m = sendRunes(m, "dy")
+	if m.mode != modeBrowse || len(m.stations) != 1 || m.stations[0].Name != "Heart 80s" {
 		t.Fatalf("expected user-added station to be deleted, remaining=%+v", m.stations)
 	}
 
-	// Also allow deleting a station without UserAdded=true (e.g. manually added in config.json)
+	// Built-in (non-UserAdded) stations cannot be deleted
 	m = sendRunes(m, "d")
-	if len(m.stations) != 0 {
-		t.Fatalf("expected remaining station to be deleted, remaining=%d", len(m.stations))
+	if m.mode != modeBrowse || len(m.stations) != 1 {
+		t.Fatalf("expected built-in station to remain protected, mode=%v remaining=%d", m.mode, len(m.stations))
 	}
-
-	// Re-add via 'a' modal
+	if !strings.Contains(m.notice, "Only user-added stations") {
+		t.Fatalf("expected notice about user-added stations, got %q", m.notice)
+	}
 
 	// Add a new station via 'a' modal
 	m = sendRunes(m, "aMy Station")
@@ -150,7 +164,7 @@ func TestModelFavoritesAddDeleteAndTrackTitle(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 
-	if len(m.stations) != 1 || m.stations[0].Name != "My Station" || !m.stations[0].UserAdded {
+	if len(m.stations) != 2 || m.stations[1].Name != "My Station" || !m.stations[1].UserAdded {
 		t.Fatalf("expected My Station added, got %+v", m.stations)
 	}
 

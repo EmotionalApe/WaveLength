@@ -42,6 +42,9 @@ func (m Model) View() string {
 	} else if m.mode == modeDiscover {
 		b.WriteByte('\n')
 		b.WriteString(m.renderDiscoverModal())
+	} else if m.mode == modeConfirmDelete {
+		b.WriteByte('\n')
+		b.WriteString(m.renderConfirmDeleteModal())
 	} else if m.showHelp {
 		b.WriteByte('\n')
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
@@ -385,6 +388,15 @@ func (m Model) renderDiscoverModal() string {
 		}
 	}
 	lines = append(lines, m.styles.mutedText.Render(hint))
+	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) renderConfirmDeleteModal() string {
+	lines := []string{
+		m.styles.header.Render("Delete Station"),
+		fmt.Sprintf("Delete %q from your station list?", m.confirmDeleteName),
+		m.styles.mutedText.Render("y / enter confirm · n / esc cancel"),
+	}
 	return m.styles.modalBox.Width(m.boxWidth()).Render(strings.Join(lines, "\n"))
 }
 
