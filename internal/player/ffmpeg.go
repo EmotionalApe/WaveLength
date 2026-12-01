@@ -17,6 +17,8 @@ import (
 	"wavelength/internal/stream"
 )
 
+const maxFFmpegStderrBytes = 4096
+
 // ErrFFmpegNotFound indicates a stream codec requires ffmpeg, which is not available on PATH.
 var ErrFFmpegNotFound = errors.New("ffmpeg not found in PATH")
 
@@ -35,7 +37,7 @@ func HasFFmpeg() bool {
 func RequiresFFmpeg(codecLabel string) bool {
 	c := strings.ToUpper(strings.TrimSpace(codecLabel))
 	switch {
-	case strings.Contains(c, "AAC"), strings.Contains(c, "FLAC"), strings.Contains(c, "M4A"):
+	case strings.Contains(c, "AAC"), strings.Contains(c, "FLAC"), strings.Contains(c, "M4A"), strings.Contains(c, "MP4"):
 		return true
 	default:
 		return false
@@ -57,6 +59,26 @@ func ffmpegInputFormat(codec stream.Codec, contentType string) string {
 	}
 }
 
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if remain := b.max - b.buf.Len(); remain > 0 {
+		if len(p) > remain {
+			b.buf.Write(p[:remain])
+		} else {
+			b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) String() string {
+	return b.buf.String()
+}
+
 func decodeWithFFmpeg(ctx context.Context, body io.ReadCloser, codec stream.Codec, contentType string) (beep.StreamSeekCloser, beep.Format, error) {
 	ffmpegPath, err := lookPathFFmpeg()
 	if err != nil {
@@ -64,7 +86,7 @@ func decodeWithFFmpeg(ctx context.Context, body io.ReadCloser, codec stream.Code
 		if label == "" {
 			label = codec.String()
 		}
-		return nil, beep.Format{}, fmt.Errorf("%s playback requires %w — install ffmpeg to play %s streams", codec, ErrFFmpegNotFound, label)
+		return nil, beep.Format{}, fmt.Errorf("%s playback failed (%w) — install ffmpeg to play %s streams", codec, ErrFFmpegNotFound, label)
 	}
 
 	args := []string{"-hide_banner", "-loglevel", "error"}
@@ -83,8 +105,8 @@ func decodeWithFFmpeg(ctx context.Context, body io.ReadCloser, codec stream.Code
 	cmd := exec.CommandContext(cmdCtx, ffmpegPath, args...)
 	cmd.Stdin = body
 
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &cappedBuffer{max: maxFFmpegStderrBytes}
+	cmd.Stderr = stderr
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -107,8 +129,9 @@ func decodeWithFFmpeg(ctx context.Context, body io.ReadCloser, codec stream.Code
 		stdout: stdout,
 		body:   body,
 		cmd:    cmd,
+		cmdCtx: cmdCtx,
 		cancel: cancel,
-		stderr: &stderr,
+		stderr: stderr,
 	}, format, nil
 }
 
@@ -116,12 +139,24 @@ type ffmpegStreamer struct {
 	stdout io.ReadCloser
 	body   io.ReadCloser
 	cmd    *exec.Cmd
+	cmdCtx context.Context
 	cancel context.CancelFunc
-	stderr *bytes.Buffer
+	stderr *cappedBuffer
 
 	buf       []byte
 	err       error
+	waitOnce  sync.Once
+	waitErr   error
 	closeOnce sync.Once
+}
+
+func (s *ffmpegStreamer) wait() {
+	if s.cmd == nil {
+		return
+	}
+	s.waitOnce.Do(func() {
+		s.waitErr = s.cmd.Wait()
+	})
 }
 
 func (s *ffmpegStreamer) Stream(samples [][2]float64) (int, bool) {
@@ -150,6 +185,12 @@ func (s *ffmpegStreamer) Stream(samples [][2]float64) (int, bool) {
 			if frames > 0 {
 				return frames, true
 			}
+			s.wait()
+			if s.cmdCtx != nil && s.cmdCtx.Err() == nil && s.waitErr != nil {
+				if msg := strings.TrimSpace(s.stderr.String()); msg != "" {
+					s.err = fmt.Errorf("ffmpeg: %s", msg)
+				}
+			}
 			return 0, false
 		}
 		s.err = err
@@ -176,17 +217,17 @@ func (s *ffmpegStreamer) Seek(int) error {
 }
 
 func (s *ffmpegStreamer) Close() error {
-	var closeErr error
 	s.closeOnce.Do(func() {
-		s.cancel()
-		_ = s.stdout.Close()
-		_ = s.body.Close()
-		if err := s.cmd.Wait(); err != nil && s.err == nil {
-			// Ignore process kill error caused by cancel/Close.
-			if msg := strings.TrimSpace(s.stderr.String()); msg != "" {
-				closeErr = fmt.Errorf("ffmpeg: %s", msg)
-			}
+		if s.cancel != nil {
+			s.cancel()
 		}
+		if s.stdout != nil {
+			_ = s.stdout.Close()
+		}
+		if s.body != nil {
+			_ = s.body.Close()
+		}
+		s.wait()
 	})
-	return closeErr
+	return nil
 }

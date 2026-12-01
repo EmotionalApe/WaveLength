@@ -24,6 +24,7 @@ func TestRequiresFFmpeg(t *testing.T) {
 		{"aacp", true},
 		{"FLAC", true},
 		{"M4A", true},
+		{"MP4", true},
 		{"MP3", false},
 		{"OGG", false},
 		{"", false},
@@ -105,5 +106,16 @@ func TestFFmpegStreamerReadsPCM(t *testing.T) {
 	n, ok = s.Stream(samples)
 	if ok || n != 0 {
 		t.Fatalf("expected EOF (n=0, ok=false), got n=%d ok=%v", n, ok)
+	}
+}
+
+func TestCappedBufferTruncates(t *testing.T) {
+	b := &cappedBuffer{max: 5}
+	n, err := b.Write([]byte("hello world"))
+	if err != nil || n != 11 {
+		t.Fatalf("expected Write to report (11, nil), got (%d, %v)", n, err)
+	}
+	if b.String() != "hello" {
+		t.Fatalf("expected capped buffer to hold %q, got %q", "hello", b.String())
 	}
 }
