@@ -50,7 +50,7 @@ func (m Model) View() string {
 		b.WriteString(m.styles.helpBox.Width(m.boxWidth()).Render(m.help.View(m.keys)))
 	} else {
 		b.WriteByte('\n')
-		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f fav · a add · d del · r discover · v viz · / search · ? help · q quit"))
+		b.WriteString(m.styles.mutedText.Render("  ↑/↓ move · enter play · space stop · f/F fav · a add · d del · r discover · v viz · / search · ? help · q quit"))
 	}
 
 	if m.notice != "" {
