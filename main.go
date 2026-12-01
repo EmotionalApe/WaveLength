@@ -144,9 +144,10 @@ func main() {
 	}
 
 	p := player.New(player.Options{
-		Opener:        stream.NewClient(),
-		InitialVolume: cfg.Volume,
-		InitialMuted:  cfg.Muted,
+		Opener:           stream.NewClient(),
+		InitialVolume:    cfg.Volume,
+		HasInitialVolume: true,
+		InitialMuted:     cfg.Muted,
 	})
 	defer p.Close()
 

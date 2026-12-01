@@ -95,12 +95,13 @@ func (speakerSink) Unlock()                 { speaker.Unlock() }
 
 // Options configures a Player instance.
 type Options struct {
-	Opener         StreamOpener
-	Sink           audioSink
-	InitialVolume  int
-	InitialMuted   bool
-	MaxRetries     int
-	InitialBackoff time.Duration
+	Opener           StreamOpener
+	Sink             audioSink
+	InitialVolume    int
+	HasInitialVolume bool
+	InitialMuted     bool
+	MaxRetries       int
+	InitialBackoff   time.Duration
 }
 
 // InitSpeaker initializes the process-wide audio output once.
@@ -145,11 +146,10 @@ func New(opts Options) *Player {
 	if sink == nil {
 		sink = speakerSink{}
 	}
-	vol := opts.InitialVolume
-	if vol <= 0 && opts.InitialVolume == 0 {
-		vol = defaultVolume
+	vol := defaultVolume
+	if opts.InitialVolume > 0 || opts.HasInitialVolume {
+		vol = clampVolume(opts.InitialVolume)
 	}
-	vol = clampVolume(vol)
 
 	maxRetries := opts.MaxRetries
 	if maxRetries <= 0 {
@@ -173,7 +173,7 @@ func New(opts Options) *Player {
 	}
 }
 
-// Spectrum returns the current 12-band audio spectrum snapshot in [0, 1].
+// Spectrum returns the current 28-band audio spectrum snapshot in [0, 1].
 func (p *Player) Spectrum() [SpectrumBands]float64 {
 	return p.analyzer.Bands()
 }

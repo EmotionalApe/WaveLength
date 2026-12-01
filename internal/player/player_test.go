@@ -67,6 +67,17 @@ func TestPlayerVolumeAndMute(t *testing.T) {
 	if st := p.Status(); st.Muted || st.Volume != 20 {
 		t.Fatalf("expected AdjustVolume(+20) to unmute and set 20, got %+v", st)
 	}
+
+	pZero := New(Options{
+		Opener:           mockOpener{},
+		Sink:             &mockSink{},
+		InitialVolume:    0,
+		HasInitialVolume: true,
+	})
+	defer pZero.Close()
+	if st := pZero.Status(); st.Volume != 0 {
+		t.Fatalf("expected explicit InitialVolume=0 to be preserved, got %d", st.Volume)
+	}
 }
 
 func TestPlayerUnsupportedCodecStopsWithoutRetries(t *testing.T) {

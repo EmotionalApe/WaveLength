@@ -102,7 +102,8 @@ func (m Model) renderNowPlaying() string {
 
 	lines := []string{titleLine}
 	if st.TrackTitle != "" {
-		lines = append(lines, m.styles.trackTitle.Render("Track: "+st.TrackTitle))
+		track := truncateText(st.TrackTitle, max(12, m.boxWidth()-11))
+		lines = append(lines, m.styles.trackTitle.Render("Track: "+track))
 	}
 	lines = append(lines, metaLine)
 	if st.Err != nil {
@@ -194,11 +195,21 @@ func (m Model) renderStationListBox(boxW int) string {
 			if st.Genre != "" {
 				text += fmt.Sprintf(" (%s)", st.Genre)
 			}
+			text = truncateText(text, innerWidth)
 			lines = append(lines, m.styles.selectedRow.Width(innerWidth).Render(text))
 		} else {
-			label := st.Name
+			maxNameW := max(8, innerWidth-4)
+			nameAndGenre := st.Name
 			if st.Genre != "" {
-				label += "  " + m.styles.mutedText.Render("("+st.Genre+")")
+				nameAndGenre += "  (" + st.Genre + ")"
+			}
+			truncated := truncateText(nameAndGenre, maxNameW)
+			var label string
+			if st.Genre != "" && strings.HasSuffix(truncated, "("+st.Genre+")") {
+				namePart := strings.TrimSuffix(truncated, "  ("+st.Genre+")")
+				label = namePart + "  " + m.styles.mutedText.Render("("+st.Genre+")")
+			} else {
+				label = truncated
 			}
 			lines = append(lines, m.styles.normalRow.Render(prefix+fav+label))
 		}
@@ -342,6 +353,7 @@ func (m Model) renderDiscoverModal() string {
 			if meta != "" {
 				row += " (" + meta + ")"
 			}
+			row = truncateText(row, m.boxWidth()-4)
 			if i == m.discoverCursor && !m.discoverFocusInput {
 				lines = append(lines, m.styles.selectedRow.Width(m.boxWidth()-4).Render(row))
 			} else {
@@ -386,4 +398,16 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", m, s)
 }
 
-var _ = lipgloss.RoundedBorder
+func truncateText(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return "…"
+	}
+	return string(runes[:maxRunes-1]) + "…"
+}

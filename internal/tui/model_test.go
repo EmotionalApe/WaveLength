@@ -301,3 +301,32 @@ func TestHeaderBannerAndFallback(t *testing.T) {
 		t.Fatalf("expected compact WaveLength header in narrow terminal View(), got:\n%s", narrowView)
 	}
 }
+
+func TestImportDiscoveredStationRejectsInvalidScheme(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{Version: 1, Volume: 80}, nil)
+	m.mode = modeDiscover
+	m.importDiscoveredStation(discovery.SearchResult{
+		Name: "Legacy MMS",
+		URL:  "mms://stream.example.com/live",
+	})
+	if len(m.stations) != 0 {
+		t.Fatalf("expected invalid URL scheme to be rejected, got %d stations", len(m.stations))
+	}
+	if m.discoverErr == "" {
+		t.Fatal("expected discoverErr to be set for invalid URL scheme")
+	}
+}
+
+func TestStaleDiscoverResultsIgnoredWhenModalClosed(t *testing.T) {
+	m := NewModel(newFakePlayer(), config.Config{Version: 1, Volume: 80}, nil)
+	m.mode = modeBrowse
+	m.discoverLoading = false
+
+	updated, _ := m.Update(discoverResultsMsg{
+		results: []discovery.SearchResult{{Name: "Late Station", URL: "https://example.com/late.mp3"}},
+	})
+	m = updated.(Model)
+	if len(m.discoverResults) != 0 {
+		t.Fatalf("expected stale discoverResultsMsg to be ignored outside modeDiscover, got %d", len(m.discoverResults))
+	}
+}

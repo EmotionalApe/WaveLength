@@ -192,6 +192,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tickCmd(m.isVisualizerActive())
 
 	case discoverResultsMsg:
+		if m.mode != modeDiscover || !m.discoverLoading {
+			return m, nil
+		}
 		m.discoverLoading = false
 		if msg.err != nil {
 			m.discoverErr = msg.err.Error()
@@ -285,8 +288,7 @@ func (m Model) updateAddStation(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.addErr = "Station name is required."
 			return m, nil
 		}
-		parsed, err := url.ParseRequestURI(rawURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		if !isValidStreamURL(rawURL) {
 			m.addErr = "Enter a valid http:// or https:// stream URL."
 			return m, nil
 		}
@@ -640,6 +642,10 @@ func (m Model) updateDiscover(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) importDiscoveredStation(res discovery.SearchResult) {
 	st := res.ToStation()
+	if !isValidStreamURL(st.URL) {
+		m.discoverErr = "Station uses an unsupported URL scheme (requires http:// or https://)."
+		return
+	}
 	for _, existing := range m.stations {
 		if existing.URL == st.URL {
 			m.mode = modeBrowse
@@ -662,6 +668,11 @@ func (m *Model) importDiscoveredStation(res discovery.SearchResult) {
 	m.selectStationByURL(st.URL)
 	m.notice = "Imported station: " + st.Name
 	m.persistConfig()
+}
+
+func isValidStreamURL(rawURL string) bool {
+	parsed, err := url.ParseRequestURI(rawURL)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
 func runDiscoverCmd(d Discoverer, query string) tea.Cmd {

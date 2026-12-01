@@ -7,6 +7,7 @@ A cross-platform **CLI/TUI Internet Radio Player** written in Go (`1.27+`). Brow
 - **Responsive TUI** built with `bubbletea`, `lipgloss`, and `bubbles`
 - **Reliable Audio Engine** built on `gopxl/beep` with 44.1 kHz resampling, in-app volume & mute, MP3 and Ogg/Vorbis support, and exponential-backoff auto-reconnect
 - **Live ICY Metadata** (`StreamTitle`) parsing to display the current song/artist in the Now Playing bar
+- **Real-Time Spectrum Visualizer** (`v`) powered by a pure-Go 28-band Cooley-Tukey FFT analyzer
 - **Externalized Persistence** in your OS config directory (`wavelength/config.json`) for stations, favorites, volume, mute state, and last-played station
 - **Radio Browser Discovery** (`r`) to search and import stations by name, country, language, or tag
 - **CLI Quick-Start Flags** (`--station`, `--volume`, `--config`, `--version`)
@@ -59,6 +60,7 @@ wavelength [flags]
 | `a` | Add a custom station (Name + URL) |
 | `d` | Delete selected user-added station |
 | `r` | Discover & import stations via Radio Browser |
+| `v` | Toggle real-time spectrum visualizer (terminal width ≥ 90) |
 | `/` | Live search/filter local stations |
 | `Esc` | Clear active filter / close modal |
 | `?` | Toggle help overlay |
@@ -101,6 +103,8 @@ Example `config.json`:
 ```
 
 ## Development
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for a detailed overview of the package structure, audio/ICY pipeline, FFT spectrum analyzer, and concurrency model.
 
 ```bash
 go vet ./...
