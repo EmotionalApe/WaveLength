@@ -1,74 +1,164 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log"
-	"net/http"
-	"time"
+	"os"
+	"strconv"
+	"strings"
 
-	"github.com/gopxl/beep"
-	"github.com/gopxl/beep/mp3"
-	"github.com/gopxl/beep/speaker"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"wavelength/internal/config"
+	"wavelength/internal/player"
+	"wavelength/internal/stream"
+	"wavelength/internal/tui"
 )
 
-type Station struct {
-	Name string
-	URL  string
+var version = "dev"
+
+type cliOptions struct {
+	station    string
+	volume     int
+	hasVolume  bool
+	configPath string
+	version    bool
 }
 
-var stations = []Station{
-	{Name: "Radio Mirchi", URL: "https://stream-161.zeno.fm/wgaznsmt92quv?zs=I3sEd_C7ToqwlXEfOuH5Dg"},
-	{Name: "Mirchi Top20", URL: "https://drive.uber.radio/uber/bollywoodnow/icecast.audio"},
-	{Name: "Mirchi Love", URL: "https://stream-142.zeno.fm/pxc55r5uyc9uv?zs=ZHx1l_tVQRKBuRaR5Tmmiw"},
-	{Name: "Non Stop Hindi", URL: "https://www.liveradio.es/http://198.178.123.14:8216/stream"},
-	{Name: "Bollywood Hits ", URL: "https://stream-142.zeno.fm/rqqps6cbe3quv?zs=qV1P76HuQwCcMNbro4nllQ&rj-ttl=5&rj-tok=AAABccQyYG8AGJ3KW_903"},
-	{Name: "Big FM ", URL: "https://funasia.streamguys1.com/bigdallas"},
-	{Name: "Radio City ", URL: "https://stream-142.zeno.fm/pxc55r5uyc9uv?zs=ZHx1l_tVQRKBuRaR5Tmmiw"},
-	{Name: "Fox FM ", URL: "https://cp11.serverse.com/proxy/foxfm/stream/;stream.mp3"},
-	{Name: "Radio City Metal ", URL: "https://stream-144.zeno.fm/apxnpe2zrf9uv?zs=PDAh_CNpQfCnQqGvtGMZEw"},
-	{Name: "Virgin Radio", URL: "https://stream-155.zeno.fm/agtp9c146qzuv?zs=lxaXquchRCqswfTwdCqLbg"},
+func parseCLI(args []string, stderr io.Writer) (cliOptions, error) {
+	var opts cliOptions
+	fs := flag.NewFlagSet("wavelength", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	fs.StringVar(&opts.station, "station", "", "Start playing a station by name or 1-based index")
+	volFlag := fs.Int("volume", -1, "Set initial volume (0-100)")
+	fs.StringVar(&opts.configPath, "config", "", "Override default config file path")
+	fs.BoolVar(&opts.version, "version", false, "Print application version and exit")
+
+	if err := fs.Parse(args); err != nil {
+		return opts, err
+	}
+
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "volume" {
+			opts.hasVolume = true
+		}
+	})
+	if opts.hasVolume {
+		if *volFlag < 0 || *volFlag > 100 {
+			return opts, fmt.Errorf("--volume must be between 0 and 100 (got %d)", *volFlag)
+		}
+		opts.volume = *volFlag
+	}
+
+	return opts, nil
+}
+
+func resolveStation(stations []stream.Station, query string) (stream.Station, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return stream.Station{}, errors.New("station query cannot be empty")
+	}
+
+	if idx, err := strconv.Atoi(q); err == nil {
+		if idx < 1 || idx > len(stations) {
+			return stream.Station{}, fmt.Errorf("station index %d out of range (1-%d)", idx, len(stations))
+		}
+		return stations[idx-1], nil
+	}
+
+	lower := strings.ToLower(q)
+	for _, st := range stations {
+		if strings.ToLower(st.Name) == lower {
+			return st, nil
+		}
+	}
+	for _, st := range stations {
+		if strings.Contains(strings.ToLower(st.Name), lower) {
+			return st, nil
+		}
+	}
+
+	return stream.Station{}, fmt.Errorf("no station matching %q", query)
+}
+
+func loadAppConfig(overridePath string, stderr io.Writer) (config.Config, func(config.Config) error) {
+	cfgPath := strings.TrimSpace(overridePath)
+	if cfgPath == "" {
+		resolved, err := config.DefaultPath()
+		if err != nil {
+			fmt.Fprintf(stderr, "Warning: could not resolve config path: %v\n", err)
+			return config.DefaultConfig(), nil
+		}
+		cfgPath = resolved
+	}
+
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: could not load config (%s): %v\n", cfgPath, err)
+		loaded = config.DefaultConfig()
+	}
+
+	saveFn := func(c config.Config) error {
+		return config.Save(cfgPath, c)
+	}
+	return loaded, saveFn
 }
 
 func main() {
-	fmt.Println("Welcome to Online Radio Player ♪ ♫ ")
-
-	for i, station := range stations {
-		fmt.Printf("%d. %s\n", i+1, station.Name)
-	}
-
-	fmt.Print("Enter Station Number ")
-	var stationNumber int
-	_, err := fmt.Scanln(&stationNumber)
-	if err != nil || stationNumber < 1 || stationNumber > len(stations) {
-		log.Fatal("Invalid station number.")
-	}
-
-	selectedStation := stations[stationNumber-1]
-
-	resp, err := http.Get(selectedStation.URL)
+	opts, err := parseCLI(os.Args[1:], os.Stderr)
 	if err != nil {
-		log.Fatalf("Failed to connect to the station: %v", err)
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(2)
 	}
-	defer resp.Body.Close()
 
-	streamer, format, err := mp3.Decode(resp.Body)
-	if err != nil {
-		log.Fatalf("Failed to decode the station's stream: %v", err)
+	if opts.version {
+		fmt.Printf("WaveLength %s\n", version)
+		return
 	}
-	defer streamer.Close()
 
-	speaker.Init(format.SampleRate, format.SampleRate.N(time.Second/10))
+	cfg, saveFn := loadAppConfig(opts.configPath, os.Stderr)
+	if opts.hasVolume {
+		cfg.Volume = opts.volume
+	}
 
-	fmt.Printf("Playing %s...\n", selectedStation.Name)
+	var initialStation *stream.Station
+	if opts.station != "" {
+		st, err := resolveStation(cfg.Stations, opts.station)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		initialStation = &st
+		cfg.LastPlayedURL = st.URL
+	}
 
-	// Channel for playback completion signal
-	done := make(chan bool)
+	if err := player.InitSpeaker(); err != nil {
+		log.Fatalf("Failed to initialize audio device: %v", err)
+	}
 
-	// Play stream with callback for completion signal
-	speaker.Play(beep.Seq(streamer, beep.Callback(func() {
-		done <- true // Signal completion
-	})))
+	p := player.New(player.Options{
+		Opener:           stream.NewClient(),
+		InitialVolume:    cfg.Volume,
+		HasInitialVolume: true,
+		InitialMuted:     cfg.Muted,
+	})
+	defer p.Close()
 
-	// Wait for playback completion
-	<-done
+	if initialStation != nil {
+		p.Play(*initialStation)
+	}
+
+	model := tui.NewModel(p, cfg, saveFn)
+	prog := tea.NewProgram(model, tea.WithAltScreen())
+	if _, err := prog.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error running TUI: %v\n", err)
+		os.Exit(1)
+	}
 }
