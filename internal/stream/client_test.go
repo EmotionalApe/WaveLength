@@ -22,6 +22,14 @@ func TestClientOpen(t *testing.T) {
 		case "/aac":
 			w.Header().Set("Content-Type", "audio/aacp")
 			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("aacdata"))
+		case "/flac":
+			w.Header().Set("Content-Type", "audio/flac")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("flacdata"))
+		case "/unsupported":
+			w.Header().Set("Content-Type", "audio/x-unknown")
+			w.WriteHeader(http.StatusOK)
 		case "/notfound":
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -48,7 +56,25 @@ func TestClientOpen(t *testing.T) {
 		t.Fatalf("expected CodecOgg, got %v", res.Codec)
 	}
 
-	_, err = client.Open(context.Background(), srv.URL+"/aac")
+	res, err = client.Open(context.Background(), srv.URL+"/aac")
+	if err != nil {
+		t.Fatalf("expected aac stream to open, got error: %v", err)
+	}
+	res.Body.Close()
+	if res.Codec != CodecAAC {
+		t.Fatalf("expected CodecAAC, got %v", res.Codec)
+	}
+
+	res, err = client.Open(context.Background(), srv.URL+"/flac")
+	if err != nil {
+		t.Fatalf("expected flac stream to open, got error: %v", err)
+	}
+	res.Body.Close()
+	if res.Codec != CodecFLAC {
+		t.Fatalf("expected CodecFLAC, got %v", res.Codec)
+	}
+
+	_, err = client.Open(context.Background(), srv.URL+"/unsupported")
 	if !errors.Is(err, ErrUnsupportedCodec) {
 		t.Fatalf("expected ErrUnsupportedCodec, got %v", err)
 	}

@@ -21,7 +21,25 @@ type Codec int
 const (
 	CodecMP3 Codec = iota
 	CodecOgg
+	CodecAAC
+	CodecFLAC
 )
+
+// String returns a human-readable name for the codec.
+func (c Codec) String() string {
+	switch c {
+	case CodecMP3:
+		return "MP3"
+	case CodecOgg:
+		return "Ogg Vorbis"
+	case CodecAAC:
+		return "AAC/AAC+"
+	case CodecFLAC:
+		return "FLAC"
+	default:
+		return "Unknown"
+	}
+}
 
 // ErrUnsupportedCodec indicates the stream uses a codec that cannot be decoded.
 var ErrUnsupportedCodec = errors.New("unsupported audio codec")
@@ -128,6 +146,10 @@ func detectCodec(contentType string) (Codec, error) {
 		return CodecMP3, nil
 	case "application/ogg", "audio/ogg", "audio/vorbis":
 		return CodecOgg, nil
+	case "audio/aac", "audio/aacp", "audio/x-aac", "audio/mp4", "audio/x-m4a", "audio/m4a":
+		return CodecAAC, nil
+	case "audio/flac", "audio/x-flac":
+		return CodecFLAC, nil
 	default:
 		return 0, fmt.Errorf("%w: %s", ErrUnsupportedCodec, mediaType)
 	}

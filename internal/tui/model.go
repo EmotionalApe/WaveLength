@@ -26,6 +26,7 @@ const (
 	modeSearch
 	modeAddStation
 	modeDiscover
+	modeConfirmDelete
 )
 
 // Discoverer searches an external station directory.
@@ -81,8 +82,11 @@ type Model struct {
 	discoverErr        string
 	discoverFocusInput bool
 
-	notice         string
-	showHelp       bool
+	notice            string
+	confirmDeleteIdx  int
+	confirmDeleteName string
+	hasFFmpeg         bool
+	showHelp          bool
 	showVisualizer bool
 	spectrum       [player.SpectrumBands]float64
 	peaks          [player.SpectrumBands]float64
@@ -130,6 +134,7 @@ func NewModel(p PlayerController, cfg config.Config, saveFn func(config.Config) 
 		addURL:        urlInput,
 		discoverer:     discovery.NewClient(),
 		discoverInput:  discInput,
+		hasFFmpeg:      player.HasFFmpeg(),
 		showVisualizer: false,
 		help:           h,
 		keys:          defaultKeyMap(),
@@ -218,6 +223,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateAddStation(msg)
 		case modeDiscover:
 			return m.updateDiscover(msg)
+		case modeConfirmDelete:
+			return m.updateConfirmDelete(msg)
 		default:
 			return m.updateNormal(msg)
 		}
@@ -352,7 +359,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.addName.Focus()
 
 	case key.Matches(msg, m.keys.Delete):
-		m.deleteSelectedStation()
+		m.requestDeleteSelectedStation()
 		return m, nil
 
 	case key.Matches(msg, m.keys.Discover):
@@ -446,12 +453,46 @@ func (m *Model) toggleSelectedFavorite() {
 	m.persistConfig()
 }
 
-func (m *Model) deleteSelectedStation() {
+func (m *Model) requestDeleteSelectedStation() {
 	if m.cursor < 0 || m.cursor >= len(m.filtered) {
 		return
 	}
 	idx := m.filtered[m.cursor]
 	target := m.stations[idx]
+	if !target.UserAdded {
+		m.notice = "Only user-added stations can be deleted."
+		return
+	}
+	m.mode = modeConfirmDelete
+	m.confirmDeleteIdx = idx
+	m.confirmDeleteName = target.Name
+	m.notice = ""
+}
+
+func (m Model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch strings.ToLower(msg.String()) {
+	case "y", "enter":
+		m.deleteStationAt(m.confirmDeleteIdx)
+		m.mode = modeBrowse
+		return m, nil
+	case "n", "esc":
+		m.mode = modeBrowse
+		m.notice = "Delete cancelled."
+		return m, nil
+	default:
+		return m, nil
+	}
+}
+
+func (m *Model) deleteStationAt(idx int) {
+	if idx < 0 || idx >= len(m.stations) {
+		return
+	}
+	target := m.stations[idx]
+	if !target.UserAdded {
+		m.notice = "Only user-added stations can be deleted."
+		return
+	}
 
 	if m.status.Station.URL == target.URL && m.status.State != player.StateIdle {
 		m.player.Stop()
